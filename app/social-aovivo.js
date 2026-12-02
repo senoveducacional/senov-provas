@@ -38,7 +38,8 @@
   function pintarFaixa() {
     const f = $("#xf-lives"); if (!f) return;
     const l = LV.ativos.filter(x => x.dono !== eu() || x.id !== LV.id);
-    f.hidden = !l.length;
+    f.hidden = true;
+    const bt = $("#xf-live-bt"); if (bt) bt.hidden = !l.length;
     f.innerHTML = l.map(x => { const p = P(x.dono); return `<button class="xf-live-it" data-s="lv-assistir" data-id="${esc(x.id)}" aria-label="Assistir ${esc(p.nome || "")} ao vivo">${av(p, 46, x.dono)}<b>AO VIVO</b></button>`; }).join("");
   }
   setInterval(() => { if ($("#xf-lives") && !$("#xf-lives").children.length && LV.ativos.length) pintarFaixa(); }, 2000);
@@ -230,7 +231,7 @@
       inp.value = ""; fb.addDoc(C("lives", LV.id, "coments"), { autor: eu(), texto: t.slice(0, 300), em: TS() }).catch(er => toast(msgErro(er)));
     }
   });
-  X.aoVivo = { iniciar, assistir, sair, LV };
+  X.aoVivo = { iniciar, assistir, sair, LV, ativos: () => LV.ativos.filter(x => x.dono !== eu() || x.id !== LV.id) };
 
   const css = document.createElement("style");
   css.textContent = `.xf-live-bt{display:inline-flex;align-items:center;gap:5px;border:0;border-radius:999px;padding:6px 10px;margin-left:6px;background:linear-gradient(135deg,#FF3D57,#FF2D95);color:#fff;font:inherit;font-size:.72rem;font-weight:800;letter-spacing:.06em;cursor:pointer;box-shadow:0 4px 12px rgba(255,45,85,.35)}

@@ -14,6 +14,7 @@
   const $ = s => document.querySelector(s);
   const I = {
     voce: ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
+    globo: ic('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3z"/>'),
     amigos: ic('<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.4 3.6-5 6.5-5s5.3 1.6 6.5 5"/><circle cx="17" cy="9" r="2.8"/><path d="M16.5 14.2c2.4.2 4.2 1.8 5 4.6"/>'),
     coracao: ic('<path d="M12 20s-7.5-4.6-9.3-9.2A5 5 0 0 1 12 6a5 5 0 0 1 9.3 4.8C19.5 15.4 12 20 12 20z"/>'),
     coment: ic('<path d="M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 20.5l1.6-5A8.5 8.5 0 1 1 21 11.5z"/>'),
@@ -84,8 +85,8 @@
     if (XF.el) return XF.el;
     const el = document.createElement("div"); el.id = "xf-app"; el.className = "xf";
     el.innerHTML = `<div class="xf-top"><button class="xf-x" data-s="xf-sair-fixo" aria-label="Fechar" hidden>${I.x}</button>
-        <div class="xf-modos"><button data-s="xf-modo" data-v="pv" aria-label="Para você" title="Para você">${I.voce}</button><button data-s="xf-modo" data-v="seg" aria-label="Seguindo" title="Seguindo">${I.amigos}</button></div>
-        <button class="xf-live-bt" data-s="lv-iniciar" aria-label="Transmitir ao vivo"><i></i>LIVE</button>
+        <div class="xf-modos"><button data-s="xf-modo" data-v="pv" aria-label="Todos" title="Todos">${I.globo}</button><button data-s="xf-modo" data-v="seg" aria-label="Seguindo" title="Seguindo">${I.amigos}</button></div>
+        <button class="xf-live-bt" id="xf-live-bt" data-s="xf-ver-lives" aria-label="Ao vivo agora" hidden><i></i>LIVE</button>
         <span class="xf-esp"></span><h1 class="xf-tit">MyFlash</h1><button class="xf-tbt" data-s="xf-mudo" aria-label="Som" id="xf-mudo">${I.som}</button></div>
       <div class="xf-lives" id="xf-lives"></div>
       <div class="xf-feed" id="xf-feed"></div>
@@ -163,7 +164,7 @@
     peca.style.transition = "left .3s ease, top .3s ease, transform .3s ease"; peca.style.left = alvoX + "px"; peca.style.top = alvoY + "px";
     qc.classList.add("ok"); try { navigator.vibrate && navigator.vibrate(30); } catch (e) { }
     setTimeout(() => { const pr = peca.getBoundingClientRect(); festa(pr.left + pr.width / 2, pr.top + pr.height / 2, 18); }, 280);
-    setTimeout(() => { if (X.criarXFlesh) X.criarXFlesh(); setTimeout(() => { qc.classList.remove("ok"); peca.style.transition = ""; peca.style.left = ""; peca.style.top = ""; }, 800); }, 1300);
+    venceu(); setTimeout(() => { qc.classList.remove("ok"); peca.style.transition = ""; peca.style.left = ""; peca.style.top = ""; }, 2100);
   }
   document.addEventListener("pointerdown", e => {
     const peca = e.target.closest && e.target.closest("#xf-qc-peca"); if (!peca) return;
@@ -200,8 +201,17 @@
     const e = [...EMO_MEM].sort(() => Math.random() - 0.5).slice(0, 4), l = [...e, ...e].sort(() => Math.random() - 0.5);
     JG.cartas = l.map((v, i) => ({ i, v, aberta: false, ok: false })); JG.viradas = []; JG.pares = 0;
   }
+  const JOGOS = [["qc", "🧩", "Quebra-cabeça"], ["mem", "🃏", "Memória"], ["bol", "🎈", "Balões"]];
+  const jaJogou = () => { try { return localStorage.getItem("cs.xfjogou") === "1"; } catch (e) { return false; } };
+  /* acertou tudo: festa, marca que já jogou (os jogos só voltam depois de publicar) e abre a câmera */
+  function venceu() {
+    try { localStorage.setItem("cs.xfjogou", "1"); } catch (e) { }
+    setTimeout(() => { if (X.criarXFlesh) X.criarXFlesh(); setTimeout(repintarJogo, 900); }, 1300);
+  }
   function htmlJogo() {
-    const abas = [["qc", "🧩"], ["mem", "🃏"], ["bol", "🎈"]].map(([k, ic]) => `<button data-s="xf-jogo" data-v="${k}" aria-pressed="${JG.jogo === k}" aria-label="${k === "qc" ? "Quebra-cabeça" : k === "mem" ? "Memória" : "Bolhas"}">${ic}</button>`).join("");
+    if (jaJogou()) return `<div class="xf-jg-area xf-jg-so"><button class="xf-jg-cam" data-s="xf-criar-xf" aria-label="Criar MyFlash">${I.camera}</button></div>`;
+    const k = JOGOS.findIndex(j => j[0] === JG.jogo), prox = JOGOS[(k + 1) % JOGOS.length];
+    const troca = `<button class="xf-jg-troca" data-s="xf-jogo" data-v="${prox[0]}" aria-label="Trocar jogo: ${prox[2]}"><span>${JOGOS[k][1]}</span><i>↻</i></button>`;
     let corpo = "";
     if (JG.jogo === "mem") {
       if (!JG.cartas) novasCartas();
@@ -210,7 +220,7 @@
     } else if (JG.jogo === "bol") {
       corpo = `<div class="xf-bol" id="xf-bol">${Array.from({ length: 10 }, (_, i) => `<button class="xf-bolha" data-s="xf-bolha" style="--x:${8 + (i * 9) % 80}%;--d:${(i * 0.7) % 4}s;--t:${5 + (i % 4)}s" aria-label="Bolha">${["🎈", "🫧", "🎈", "⭐", "🫧"][i % 5]}</button>`).join("")}</div><b class="xf-placar">${JG.bolhas}</b>`;
     } else corpo = quebraCabeca();
-    return `<div class="xf-jogos" role="tablist">${abas}</div>${corpo}`;
+    return `<div class="xf-jg-area">${corpo}</div>${troca}`;
   }
   function repintarJogo() { const v = document.querySelector(".xf-vazio"); if (v) v.innerHTML = htmlJogo(); }
   Object.assign(X.acoes, {
@@ -224,7 +234,7 @@
         if (a.v === b.v) {
           a.ok = b.ok = true; JG.viradas = []; JG.pares++;
           const r = el.getBoundingClientRect(); festa(r.left + r.width / 2, r.top + r.height / 2, JG.pares === 4 ? 26 : 8);
-          setTimeout(repintarJogo, 250);
+          setTimeout(repintarJogo, 250); if (JG.pares === 4) { JG.cartas = null; venceu(); }
         } else setTimeout(() => { a.aberta = b.aberta = false; JG.viradas = []; repintarJogo(); }, 750);
       }
     },
@@ -232,7 +242,7 @@
       const r = el.getBoundingClientRect(); el.classList.add("pop"); el.disabled = true; JG.bolhas++;
       festa(r.left + r.width / 2, r.top + r.height / 2, JG.bolhas >= 10 ? 26 : 5);
       const p = document.querySelector(".xf-placar"); if (p) p.textContent = JG.bolhas;
-      if (JG.bolhas >= 10) setTimeout(() => { JG.bolhas = 0; repintarJogo(); }, 1400);
+      if (JG.bolhas >= 10) { JG.bolhas = 0; venceu(); }
     }
   });
   function desenhar(doTopo) {
@@ -445,7 +455,14 @@
     },
     "xf-criar": () => window.abrirSheet(`<div class="sheet-h"><h2>Criar</h2></div><div class="cs-menu">
       <button data-s="xf-criar-xf">${K.xflesh}<span><b>MyFlash</b></span></button>
-      <button data-s="xf-criar-fl">${I.camera}<span><b>Flash</b></span></button></div>`),
+      <button data-s="xf-criar-fl">${I.camera}<span><b>Flash</b></span></button>
+      <button data-s="xf-criar-live"><span class="xf-live-ic"><i></i></span><span><b>Ao vivo</b></span></button></div>`),
+    "xf-criar-live": () => { window.fecharSheet(); const a = X.acoes["lv-iniciar"]; if (a) a(); },
+    "xf-ver-lives": () => {
+      const l = (X.aoVivo && X.aoVivo.ativos ? X.aoVivo.ativos() : []);
+      if (l.length === 1) { const a = X.acoes["lv-assistir"]; if (a) a({ dataset: { id: l[0].id } }); return; }
+      window.abrirSheet(`<div class="sheet-h"><h2><span class="xf-live-ic"><i></i></span></h2></div><div class="xf-lives-lista">${document.getElementById("xf-lives") ? document.getElementById("xf-lives").innerHTML : ""}</div>`);
+    },
     "xf-criar-xf": () => { window.fecharSheet(); if (X.criarXFlesh) X.criarXFlesh(); },
     "xf-criar-fl": () => { window.fecharSheet(); if (X.criarFlash) X.criarFlash(); },
     "xf-curtir": el => curtir(el.dataset.id),
@@ -563,11 +580,12 @@ body.cs-xf.cs-xf-claro .nav button[aria-current="page"]{color:var(--primary)}bod
 .xf-carta{width:64px;height:84px;border-radius:14px;border:0;cursor:pointer;background:linear-gradient(135deg,#FF3D7F,#B026FF);box-shadow:0 6px 14px rgba(176,38,255,.25);font-size:1.9rem;display:grid;place-items:center;transition:transform .25s}
 .xf-carta.aberta{background:#fff;transform:rotateY(0) scale(1.03);box-shadow:0 4px 12px rgba(0,0,0,.12)}.xf-carta.ok{opacity:.55;transform:scale(.94)}
 .xf-denovo{margin-top:14px;width:48px;height:48px;border-radius:50%;border:0;background:linear-gradient(135deg,#FF3D7F,#B026FF);color:#fff;font-size:1.4rem;cursor:pointer}
-.xf-bol{position:relative;width:min(86vw,340px);height:380px;margin:6px auto 0;overflow:hidden;border-radius:24px;background:linear-gradient(180deg,rgba(176,38,255,.08),rgba(255,61,127,.08))}
+.xf-bol{position:relative;width:100%;height:100%;min-height:280px;margin:0 auto;overflow:hidden;border-radius:24px;background:linear-gradient(180deg,rgba(176,38,255,.08),rgba(255,61,127,.08))}
 .xf-bolha{position:absolute;left:var(--x);bottom:-60px;width:52px;height:52px;border:0;background:none;font-size:2.2rem;cursor:pointer;animation:xfSobe var(--t) linear var(--d) infinite}
 .xf-bolha.pop{animation:none;opacity:0;transform:scale(1.6);transition:all .2s}
 @keyframes xfSobe{0%{transform:translateY(0) translateX(0)}50%{transform:translateY(-220px) translateX(14px)}100%{transform:translateY(-460px) translateX(-10px)}}
-.xf-placar{display:block;margin-top:8px;font-size:1.4rem;color:#B026FF}
+.xf-jg-area>.xf-bol{flex:1 1 auto;height:auto}
+.xf-placar{position:absolute;top:10px;right:14px;font-size:1.2rem;color:#B026FF;pointer-events:none}
 .xf-qc-logo{position:absolute;left:10px;top:0;width:220px;height:220px;filter:drop-shadow(0 10px 24px rgba(176,38,255,.28))}
 .xf-qc-vaga{fill:rgba(255,255,255,.88);stroke:#fff;stroke-width:2.5;stroke-dasharray:5 4}
 .xf-qc-peca{position:absolute;left:120px;top:282px;width:74px;height:74px;margin:-37px 0 0 -37px;border:0;background:none;padding:0;cursor:grab;touch-action:none;filter:drop-shadow(0 6px 14px rgba(20,18,31,.28));animation:xfQc 1.8s ease-in-out infinite}
@@ -620,7 +638,17 @@ body.cs-xf.cs-xf-claro .nav button[aria-current="page"]{color:var(--primary)}bod
 .xf-criar{position:absolute;right:14px;bottom:auto;top:calc(54px + env(safe-area-inset-top,0px));z-index:3;width:44px;height:44px;border-radius:14px;border:0;background:linear-gradient(135deg,#25F4EE,#FE2C55);color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,.35)}
 .xf-criar svg{width:24px;height:24px;stroke-width:3}
 .xf.fixo .xf-criar{display:none}
-.xf-vazio{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:inherit;text-align:center;padding:20px}
+.xf-vazio{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:14px;color:inherit;text-align:center;padding:calc(112px + env(safe-area-inset-top,0px)) 16px 24px;box-sizing:border-box}
+.xf-vazio:has(.spin){justify-content:center;padding-top:20px}
+.xf-jg-area{position:relative;width:min(88vw,360px);flex:1 1 auto;max-height:440px;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.xf-jg-troca{display:inline-flex;align-items:center;gap:8px;height:52px;padding:0 18px 0 14px;border-radius:999px;border:0;background:linear-gradient(135deg,#FF3D7F,#B026FF);color:#fff;font:inherit;font-size:1.5rem;box-shadow:0 8px 20px rgba(176,38,255,.35);cursor:pointer;flex:none}
+.xf-jg-troca i{font-style:normal;font-size:1.05rem;opacity:.9}
+.xf-jg-so{justify-content:center}
+.xf-jg-cam{width:92px;height:92px;border-radius:50%;border:0;background:linear-gradient(135deg,#25F4EE,#FE2C55);color:#fff;display:grid;place-items:center;box-shadow:0 10px 28px rgba(254,44,85,.35);cursor:pointer}
+.xf-jg-cam svg{width:40px;height:40px}
+.xf-live-ic{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#FF3D57,#FF2D95)}.xf-live-ic i{width:9px;height:9px;border-radius:50%;background:#fff}
+.xf-lives-lista{display:flex;flex-wrap:wrap;gap:14px;padding:6px 4px 14px}
+.xf-live-bt[hidden]{display:none!important}
 .xf-vazio>svg{width:56px;height:56px;opacity:.8}
 .xf-art{display:grid;place-items:center;background:radial-gradient(120% 80% at 20% 10%,#7C3AED,transparent 60%),radial-gradient(120% 80% at 90% 90%,#EC4899,transparent 55%),#0b0b12}
 .xf-art-in{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:20px;max-width:360px}

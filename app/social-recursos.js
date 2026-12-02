@@ -159,6 +159,8 @@
 
   /* ================= Papel de parede (conversas em Destaque) — fica só neste aparelho ================= */
   const FUNDOS = [
+    ["f0", "radial-gradient(circle at 15% 10%,color-mix(in srgb,var(--primary) 26%,transparent) 0,transparent 45%),radial-gradient(circle at 85% 85%,color-mix(in srgb,var(--primary) 18%,transparent) 0,transparent 50%),var(--bg)"],
+    ["f9", "linear-gradient(160deg,color-mix(in srgb,var(--primary) 14%,var(--bg)),var(--bg) 55%,color-mix(in srgb,var(--primary) 22%,var(--bg)))"],
     ["f1", "linear-gradient(160deg,#fde2e4,#e2ece9 60%,#dfe7fd)"], ["f2", "linear-gradient(160deg,#c9f2e9,#b8d8f8)"],
     ["f3", "linear-gradient(160deg,#ffe8c2,#ffc8dd)"], ["f4", "linear-gradient(160deg,#e9d5ff,#c7d2fe 55%,#bae6fd)"],
     ["f5", "linear-gradient(160deg,#0f172a,#312e81)"], ["f6", "linear-gradient(160deg,#052e2b,#134e4a 60%,#1e3a8a)"],
@@ -346,6 +348,9 @@
 .cs-figc{display:block;width:128px;height:128px;object-fit:contain}
 .cs-ia-h{display:flex;align-items:center;gap:8px}.cs-ajuda{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line);background:none;color:var(--muted);font:700 .8rem/1 inherit;cursor:pointer;display:grid;place-items:center;padding:0}
 .cs-fundo-chat{position:fixed;inset:0;z-index:0;pointer-events:none}
+.cs-fundo-chat::after{content:"";position:absolute;inset:0;background:transparent;transition:background .3s}
+:root[data-theme="dark"] .cs-fundo-chat::after{background:color-mix(in srgb,var(--bg) 55%,transparent)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .cs-fundo-chat::after{background:color-mix(in srgb,var(--bg) 55%,transparent)}}
 body.cs-chatbg .cs-msgs{position:relative;z-index:1}
 .cs-fundos{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:4px 2px 12px}
 .cs-fundos button{aspect-ratio:9/14;border-radius:16px;border:2px solid transparent;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}

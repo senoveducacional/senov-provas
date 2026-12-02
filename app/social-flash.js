@@ -856,6 +856,7 @@
         const f = await gravar(priv ? "flashesPriv" : "flashes", { midia, mime, tipo: video ? "video" : "foto", dur, legenda: String(CR.legenda || leg).trim(), thumb, som, somMime, semSomOriginal: video && !CR.somOriginal, para, mus }, f => barra(0.7 + f * 0.3));
         FL.meus.push(f); toast("Flash publicado! Fica 24 horas.");
       }
+      try { localStorage.removeItem("cs.xfjogou"); } catch (e) { }
       barra(null); CR.publicando = false; fecharCriador(); pintar();
     } catch (e) { console.warn(e); barra(null); CR.publicando = false; toast(e && e.msg || msgErro(e)); if (video && CR.fonte) CR.fonte.play().catch(() => { }); }
   };
