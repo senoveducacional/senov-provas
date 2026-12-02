@@ -22,6 +22,9 @@
     alerta: ic('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/>'),
     ok: ic('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'),
     sino: ic('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
+    addUser: ic('<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>'),
+    sim: ic('<path d="m5 12 5 5 9-10"/>'),
+    nao: ic('<path d="M6 6l12 12M18 6 6 18"/>'),
     grupo: ic('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.2a5 5 0 0 1 6 4.8"/>')
   };
   /* STUN acha o caminho direto; TURN repassa a mídia quando a rede (4G, roteador) bloqueia o direto — sem ele a imagem fica preta.
@@ -108,13 +111,53 @@
     /* Android: modo "comunicação" ANTES de abrir o microfone — liga o cancelamento de eco e de ruído do próprio
        celular (sem isso, um lado pode ouvir chiado/eco que o outro não ouve) */
     try { if (typeof NV !== "undefined" && NV) await NV.altoFalante({ ligar: tipo === "video" }); } catch (e) { }
-    try { const st = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_LIMPO, video }); melhorarNoite(st); return st; }
+    try { const st = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_LIMPO, video }); melhorarNoite(st); return await semRuido(st); }
     catch (e) {
-      if (tipo === "video") { try { const s = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_LIMPO, video: false }); toast("Câmera indisponível: a chamada segue só com voz."); return s; } catch (e2) { } }
+      if (tipo === "video") { try { const s = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_LIMPO, video: false }); toast("Câmera indisponível: a chamada segue só com voz."); return await semRuido(s); } catch (e2) { } }
       toast("Permita o uso do microfone" + (tipo === "video" ? " e da câmera" : "") + " para fazer chamadas."); return null;
     }
   }
 
+  /* redução de ruído extra (além da do celular): corta o ronco grave e abaixa o fundo nas pausas da fala
+     (portão de ruído que aprende o nível do ambiente). Se o áudio do app não puder rodar, segue o microfone normal. */
+  const PORTAO = `class Portao extends AudioWorkletProcessor{constructor(){super();this.piso=-55;this.g=1;this.aberto=0;this.n=0;this.soma=0}
+process(ins,outs){const i=ins[0]&&ins[0][0],o=outs[0][0];if(!i){return true}
+for(let k=0;k<i.length;k++)this.soma+=i[k]*i[k];this.n+=i.length;
+if(this.n>=1024){const db=10*Math.log10(this.soma/this.n+1e-12);this.soma=0;this.n=0;
+if(db>-80){this.b=(this.b||0)+1;
+if(this.b<=40)this.piso=this.b===1?db:Math.min(this.piso,db);
+else{this.cont=db>this.piso+8?(this.cont||0)+1:0;
+this.piso=db<this.piso?0.6*this.piso+0.4*db:Math.min(this.piso+(this.cont>140?0.5:0.07),-28);}
+this.piso=Math.max(this.piso,-85);}
+if(db>this.piso+8)this.aberto=12;else if(this.aberto>0)this.aberto--;}
+const alvo=this.aberto>0?1:0.15;
+for(let k=0;k<i.length;k++){this.g+=(alvo-this.g)*(alvo>this.g?0.02:0.0012);o[k]=i[k]*this.g}
+return true}}registerProcessor("portao",Portao);`;
+  async function semRuido(st) {
+    if (!st || !st.getAudioTracks().length) return st;
+    let ac = null;
+    try {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      try { await ac.resume(); } catch (e) { }
+      if (ac.state !== "running" || !ac.audioWorklet) throw 0;
+      const url = URL.createObjectURL(new Blob([PORTAO], { type: "application/javascript" }));
+      await ac.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      const src = ac.createMediaStreamSource(new MediaStream(st.getAudioTracks()));
+      const hp = ac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 90; hp.Q.value = 0.7;
+      const pt = new AudioWorkletNode(ac, "portao", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      const dest = ac.createMediaStreamDestination();
+      src.connect(hp); hp.connect(pt); pt.connect(dest);
+      const out = new MediaStream([...dest.stream.getAudioTracks(), ...st.getVideoTracks()]);
+      out._orig = st; out._ac = ac;
+      return out;
+    } catch (e) { if (ac) { try { ac.close(); } catch (er) { } } return st; }
+  }
+  function pararLocal(st) {
+    if (!st) return;
+    st.getTracks().forEach(t => t.stop());
+    if (st._orig) st._orig.getTracks().forEach(t => t.stop());
+    if (st._ac) { try { st._ac.close(); } catch (e) { } }
+  }
   /* áudio limpo: cancelamento de eco, redução de ruído e ganho automático; a prévia da minha câmera
      usa só o vídeo (sem o meu próprio som, que causava chiado/eco só do meu lado) */
   const AUDIO_LIMPO = { echoCancellation: { ideal: true }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true }, channelCount: { ideal: 1 } };
@@ -150,7 +193,7 @@
       entrar(ref.id, local, tipo, c); tocarChamando();
       /* ninguém atendeu em 45 s: encerra */
       setTimeout(() => { if (CH.id === ref.id && CH.d && (CH.d.dentro || []).length <= 1) { toast("Ninguém atendeu."); sair(); } }, 45000);
-    } catch (e) { console.warn(e); local.getTracks().forEach(t => t.stop()); toast(msgErro(e)); }
+    } catch (e) { console.warn(e); pararLocal(local); toast(msgErro(e)); }
   }
   async function atender(cid, d, auto) {
     fecharEntrada();
@@ -161,10 +204,10 @@
       await fb.updateDoc(D("chamadas", cid), { dentro: fb.arrayUnion(eu()), tocando: fb.arrayRemove(eu()), estado: "ativa", atualizadoEm: TS() });
       entrar(cid, local, d.tipo, SO.chats.find(x => x.id === d.chatId));
       if (auto) { if (NV) NV.altoFalante({ ligar: true }).catch(() => { }); toast("Chamada urgente atendida automaticamente."); }
-    } catch (e) { console.warn(e); local.getTracks().forEach(t => t.stop()); toast(msgErro(e)); }
+    } catch (e) { console.warn(e); pararLocal(local); toast(msgErro(e)); }
   }
   function entrar(cid, local, tipo, chat) {
-    Object.assign(CH, { id: cid, local, tipo, chat, mic: true, cam: tipo === "video" && local.getVideoTracks().length > 0, frente: true, t0: 0, feitos: new Set(), fila: Promise.resolve(), d: null });
+    Object.assign(CH, { id: cid, local, tipo, chat, mic: true, cam: local.getVideoTracks().length > 0, frente: true, t0: 0, feitos: new Set(), fila: Promise.resolve(), d: null });
     montarUI();
     CH.un.push(fb.onSnapshot(D("chamadas", cid), s => {
       if (CH.id !== cid) return;
@@ -177,6 +220,7 @@
       for (const uid of [...CH.pcs.keys()]) if (!dentro.includes(uid)) fecharPeer(uid);
       /* para cada par, quem tem o código menor faz a oferta: evita duas ofertas cruzadas */
       dentro.forEach(uid => { if (uid !== eu() && !CH.pcs.has(uid) && eu() < uid) chamarPeer(uid); });
+      pintarConvite(d);
       atualizarUI();
     }, e => console.warn(e)));
     CH.un.push(fb.onSnapshot(fb.query(C("chamadas", cid, "sinais"), fb.where("para", "==", eu())), s => {
@@ -195,8 +239,8 @@
     pararChamando();
     CH.un.forEach(f => { try { f(); } catch (e) { } }); CH.un = [];
     [...CH.pcs.keys()].forEach(fecharPeer);
-    if (CH.local) CH.local.getTracks().forEach(t => t.stop());
-    clearInterval(CH.timer); CH.timer = null;
+    pararLocal(CH.local);
+    clearInterval(CH.timer); CH.timer = null; fecharConvite();
     if (CH.el) CH.el.remove(); CH.el = null; document.body.classList.remove("cs-ch-on");
     Object.assign(CH, { id: null, d: null, local: null, chat: null });
     if (NV) NV.fimChamada().catch(() => { });
@@ -217,11 +261,15 @@
     if (!CH.id) return;
     fb.addDoc(C("chamadas", CH.id, "sinais"), { de: eu(), para, t, d: JSON.stringify(dados), n: Date.now() * 1000 + (++CH.seq % 1000) }).catch(e => console.warn(e));
   }
-  function novoPeer(uid) {
+  /* o lugar do vídeo existe desde o começo, mesmo na chamada de voz: assim dá para ligar a câmera no meio
+     da conversa (troca a faixa, sem renegociar) */
+  const transVideo = pc => pc.getTransceivers().find(t => (t.receiver && t.receiver.track && t.receiver.track.kind) === "video" && !t.stopped);
+  function novoPeer(uid, oferta) {
     const pc = new RTCPeerConnection({ iceServers: ICE_(), bundlePolicy: "max-bundle" });
     const p = { pc, fila: [], stream: null, uid, inicio: Date.now() };
     CH.pcs.set(uid, p);
     CH.local.getTracks().forEach(t => pc.addTrack(t, CH.local));
+    if (oferta && !CH.local.getVideoTracks().length) { try { pc.addTransceiver("video", { direction: "sendrecv", streams: [CH.local] }); } catch (e) { } }
     pc.onicecandidate = e => { if (e.candidate) sinal(uid, "ice", e.candidate.toJSON()); };
     pc.ontrack = e => {
       p.stream = e.streams[0] || new MediaStream([e.track]);
@@ -232,13 +280,21 @@
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed") { try { pc.restartIce(); } catch (e) { } avisoConexao(); }
+      if (pc.connectionState === "connected") sinal(uid, "cam", { on: !!CH.cam });
+      /* a outra pessoa sumiu (app fechado, sem internet): numa chamada a dois, encerra depois de 20 s */
+      clearTimeout(p.queda);
+      if (["disconnected", "failed", "closed"].includes(pc.connectionState)) p.queda = setTimeout(() => {
+        if (CH.pcs.get(uid) !== p || pc.connectionState === "connected") return;
+        const outros = ((CH.d && CH.d.dentro) || []).filter(u => u !== eu());
+        if (outros.length <= 1) { toast("A ligação caiu."); sair(); }
+      }, 20000);
       atualizarUI();
     };
     setTimeout(() => { if (CH.pcs.get(uid) === p && pc.connectionState !== "connected") avisoConexao(); }, 25000);
     return p;
   }
   async function chamarPeer(uid) {
-    const p = novoPeer(uid);
+    const p = novoPeer(uid, true);
     const of = await p.pc.createOffer();
     await p.pc.setLocalDescription(of);
     sinal(uid, "offer", { type: of.type, sdp: of.sdp });
@@ -251,10 +307,15 @@
       if (p) fecharPeer(s.de);
       p = novoPeer(s.de);
       await p.pc.setRemoteDescription(d);
+      p.pc.getTransceivers().forEach(t => { if (t.receiver && t.receiver.track && t.receiver.track.kind === "video" && t.direction === "recvonly") t.direction = "sendrecv"; });
+      const tv = transVideo(p.pc), mv = CH.local.getVideoTracks()[0];
+      if (tv && mv && !tv.sender.track) { try { await tv.sender.replaceTrack(mv); } catch (e) { } }
       const an = await p.pc.createAnswer(); await p.pc.setLocalDescription(an);
       sinal(s.de, "answer", { type: an.type, sdp: an.sdp }); await esvaziar(p);
     } else if (s.t === "answer") {
       if (p && p.pc.signalingState === "have-local-offer") { await p.pc.setRemoteDescription(d); await esvaziar(p); }
+    } else if (s.t === "cam" && p) {
+      p.camOn = !!(d && d.on); atualizarUI();
     } else if (s.t === "ice" && p) {
       if (p.pc.remoteDescription) await p.pc.addIceCandidate(d).catch(() => { }); else p.fila.push(d);
     }
@@ -285,12 +346,15 @@
       <div class="cs-ch-grade" id="ch-grade"></div>
       <video class="cs-ch-eu" id="ch-eu" muted playsinline autoplay ${CH.tipo === "voz" ? "hidden" : ""}></video>
       <div class="cs-ch-aviso" id="ch-aviso" hidden></div>
+      <div class="cs-ch-conv" id="ch-conv" hidden></div>
       <div class="cs-ch-ctl">
         <button class="cs-ch-bt" data-s="ch-mic" id="ch-mic" aria-label="Desligar microfone">${I.mic}</button>
-        ${CH.tipo === "video" ? `<button class="cs-ch-bt" data-s="ch-cam" id="ch-cam" aria-label="Desligar câmera">${I.video}</button><button class="cs-ch-bt" data-s="ch-virar" aria-label="Trocar câmera">${I.virar}</button>` : ""}
+        <button class="cs-ch-bt ${CH.cam ? "" : "off"}" data-s="ch-cam" id="ch-cam" aria-label="${CH.cam ? "Desligar câmera" : "Ligar câmera"}">${CH.cam ? I.video : I.videoOff}</button>
+        <button class="cs-ch-bt" data-s="ch-virar" id="ch-virar" aria-label="Trocar câmera" ${CH.cam ? "" : "hidden"}>${I.virar}</button>
+        <button class="cs-ch-bt" data-s="ch-convidar" id="ch-convidar" aria-label="Chamar mais alguém">${I.addUser}</button>
         <button class="cs-ch-bt fim" data-s="ch-sair" aria-label="Encerrar chamada">${I.desligar}</button></div>`;
     document.body.appendChild(el); CH.el = el; CH.aviso = null; document.body.classList.add("cs-ch-on");
-    const v = el.querySelector("#ch-eu"); v.muted = true; v.volume = 0; v.srcObject = soVideo(CH.local);
+    const v = el.querySelector("#ch-eu"); v.muted = true; v.volume = 0; v.srcObject = soVideo(CH.local); v.hidden = !CH.cam;
     atualizarUI();
   }
   function mostrarUI() { if (CH.el) CH.el.scrollIntoView(); }
@@ -314,9 +378,9 @@
       }
       const v = t.querySelector("video");
       if (p && p.stream && v.srcObject !== p.stream) { v.srcObject = p.stream; v.play().catch(() => { }); }
-      const temVideo = !!(p && p.stream && (v.videoWidth > 0 || p.stream.getVideoTracks().some(x => x.readyState === "live" && !x.muted)));
+      const temVideo = !!(p && p.stream && p.camOn !== false && (p.camOn === true || v.videoWidth > 0 || p.stream.getVideoTracks().some(x => x.readyState === "live" && !x.muted)));
       if (p && p.stream && !v.dataset.ok) { v.dataset.ok = "1"; v.addEventListener("loadeddata", () => atualizarUI()); v.addEventListener("resize", () => atualizarUI()); }
-      t.classList.toggle("so-voz", CH.tipo === "voz" || !temVideo);
+      t.classList.toggle("so-voz", !temVideo);
       const est = p ? p.pc.connectionState : "new";
       t.querySelector(".cs-ch-con").textContent = est === "connected" ? "" : est === "failed" ? "Sem conexão" : "Conectando…";
       t.querySelector(".cs-ch-nome").textContent = pr.nome || "";
@@ -333,23 +397,97 @@
     CH.mic = !CH.mic; CH.local.getAudioTracks().forEach(t => t.enabled = CH.mic);
     el.innerHTML = CH.mic ? I.mic : I.micOff; el.classList.toggle("off", !CH.mic); el.setAttribute("aria-label", CH.mic ? "Desligar microfone" : "Ligar microfone");
   };
-  X.acoes["ch-cam"] = el => {
-    CH.cam = !CH.cam; CH.local.getVideoTracks().forEach(t => t.enabled = CH.cam);
-    el.innerHTML = CH.cam ? I.video : I.videoOff; el.classList.toggle("off", !CH.cam); el.setAttribute("aria-label", CH.cam ? "Desligar câmera" : "Ligar câmera");
-    const eu_ = CH.el && CH.el.querySelector("#ch-eu"); if (eu_) eu_.style.visibility = CH.cam ? "" : "hidden";
-  };
+  /* câmera liga/desliga a qualquer momento: passa de voz para vídeo e de vídeo para voz */
+  async function ligarCamera(on) {
+    if (!CH.local || on === CH.cam) return;
+    const velha = CH.local.getVideoTracks()[0];
+    if (on) {
+      let nt = null;
+      try { nt = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: CH.frente ? "user" : "environment", width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24, max: 24 } } })).getVideoTracks()[0]; }
+      catch (e) { toast("Permita o uso da câmera."); return; }
+      CH.local.addTrack(nt); melhorarNoite(new MediaStream([nt]));
+      for (const p of CH.pcs.values()) { const tv = transVideo(p.pc); if (tv) { try { if (tv.direction === "recvonly" || tv.direction === "inactive") tv.direction = "sendrecv"; await tv.sender.replaceTrack(nt); } catch (e) { } } }
+      if (NV) NV.altoFalante({ ligar: true }).catch(() => { });
+      if (NV && NV.pip) NV.pip({ ligar: true }).catch(() => { });
+    } else {
+      for (const p of CH.pcs.values()) { const tv = transVideo(p.pc); if (tv) { try { await tv.sender.replaceTrack(null); } catch (e) { } } }
+      if (velha) { CH.local.removeTrack(velha); velha.stop(); }
+    }
+    CH.cam = on; CH.tipo = on ? "video" : "voz";
+    for (const uid of CH.pcs.keys()) sinal(uid, "cam", { on });
+    if (!CH.el) return;
+    const b = CH.el.querySelector("#ch-cam"); if (b) { b.innerHTML = on ? I.video : I.videoOff; b.classList.toggle("off", !on); b.setAttribute("aria-label", on ? "Desligar câmera" : "Ligar câmera"); }
+    const vr = CH.el.querySelector("#ch-virar"); if (vr) vr.hidden = !on;
+    const v = CH.el.querySelector("#ch-eu"); if (v) { v.srcObject = null; v.muted = true; v.volume = 0; v.srcObject = soVideo(CH.local); v.hidden = !on; v.style.visibility = ""; }
+    atualizarUI();
+  }
+  X.acoes["ch-cam"] = () => ligarCamera(!CH.cam);
   X.acoes["ch-virar"] = async () => {
-    if (!CH.local || CH.tipo !== "video") return;
+    if (!CH.local || !CH.local.getVideoTracks().length) return;
     try {
       const novo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: CH.frente ? "environment" : "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 24 } } });
       const nt = novo.getVideoTracks()[0], velha = CH.local.getVideoTracks()[0];
-      CH.pcs.forEach(p => { const s = p.pc.getSenders().find(x => x.track && x.track.kind === "video"); if (s) s.replaceTrack(nt); });
+      CH.pcs.forEach(p => { const tv = transVideo(p.pc); if (tv) tv.sender.replaceTrack(nt).catch(() => { }); });
       if (velha) { CH.local.removeTrack(velha); velha.stop(); }
       CH.local.addTrack(nt); nt.enabled = CH.cam; CH.frente = !CH.frente;
       const v = CH.el.querySelector("#ch-eu"); v.srcObject = null; v.muted = true; v.volume = 0; v.srcObject = soVideo(CH.local);
       v.classList.toggle("traseira", !CH.frente);
     } catch (e) { toast("Não foi possível trocar a câmera."); }
   };
+
+  /* ---------- chamar mais alguém (todos que estão na chamada precisam aprovar) ---------- */
+  function candidatos() {
+    const ja = new Set([...((CH.d && CH.d.membros) || []), ...((CH.d && CH.d.dentro) || [])]);
+    const l = new Set();
+    SO.chats.forEach(c => { if (c.tipo !== "grupo") (c.membros || []).forEach(u => { if (u !== eu()) l.add(u); }); });
+    (SO.seguindo || []).forEach(u => l.add(u));
+    return [...l].filter(u => !ja.has(u)).slice(0, 80);
+  }
+  X.acoes["ch-convidar"] = () => {
+    if (!CH.d) return;
+    if ((CH.d.dentro || []).length >= MAX) return toast(`Máximo de ${MAX} pessoas.`);
+    if (CH.d.convite) return toast("Já tem um convite esperando aprovação.");
+    const l = candidatos();
+    window.abrirSheet(`<div class="sheet-h"><h2>${I.addUser}</h2></div>
+      <div class="cs-lista">${l.length ? l.map(u => { const p = P(u); return `<button class="cs-item" data-s="ch-conv-pedir" data-id="${esc(u)}">${av(p, 44, u)}<span class="cs-item-t"><b>${esc(p.nome || "")}</b><span>@${esc(p.usuario || "")}</span></span></button>`; }).join("") : `<div class="empty">—</div>`}</div>`);
+  };
+  X.acoes["ch-conv-pedir"] = async el => {
+    window.fecharSheet(); if (!CH.id || !CH.d) return;
+    const uid = el.dataset.id;
+    try { await fb.updateDoc(D("chamadas", CH.id), { convite: { uid, por: eu(), ok: [eu()], nao: false }, atualizadoEm: TS() }); toast("Esperando a outra pessoa aprovar…"); }
+    catch (e) { toast(msgErro(e)); }
+  };
+  X.acoes["ch-conv-sim"] = async () => {
+    if (!CH.id || !CH.d || !CH.d.convite) return;
+    try { await fb.updateDoc(D("chamadas", CH.id), { "convite.ok": fb.arrayUnion(eu()), atualizadoEm: TS() }); } catch (e) { toast(msgErro(e)); }
+  };
+  X.acoes["ch-conv-nao"] = async () => {
+    if (!CH.id || !CH.d || !CH.d.convite) return;
+    try { await fb.updateDoc(D("chamadas", CH.id), { convite: null, atualizadoEm: TS() }); } catch (e) { toast(msgErro(e)); }
+  };
+  let convVisto = null;
+  function fecharConvite() { const b = CH.el && CH.el.querySelector("#ch-conv"); if (b) b.hidden = true; }
+  function pintarConvite(d) {
+    const box = CH.el && CH.el.querySelector("#ch-conv"); if (!box) return;
+    const cv = d.convite, dentro = d.dentro || [];
+    const bt = CH.el.querySelector("#ch-convidar"); if (bt) bt.hidden = dentro.length >= MAX;
+    if (!cv) { if (convVisto && convVisto.por === eu()) toast("O convite não foi aprovado."); convVisto = null; box.hidden = true; return; }
+    convVisto = cv;
+    const quem = P(cv.uid), por = P(cv.por), ok = cv.ok || [];
+    /* todos que estão na chamada aprovaram: quem pediu faz o convite tocar para a pessoa */
+    if (dentro.every(u => ok.includes(u))) {
+      box.hidden = true;
+      if (cv.por === eu()) {
+        convVisto = null;
+        fb.updateDoc(D("chamadas", CH.id), { membros: fb.arrayUnion(cv.uid), tocando: fb.arrayUnion(cv.uid), convidadoEm: TS(), convite: null, atualizadoEm: TS() })
+          .then(() => toast("Chamando " + (quem.nome || "") + "…")).catch(e => toast(msgErro(e)));
+      }
+      return;
+    }
+    box.hidden = false;
+    if (ok.includes(eu())) box.innerHTML = `${av(quem, 36, cv.uid)}<span>${esc(quem.nome || "")}</span><small>…</small><button class="cs-ch-bt mini fim" data-s="ch-conv-nao" aria-label="Cancelar convite">${I.nao}</button>`;
+    else box.innerHTML = `${av(quem, 36, cv.uid)}<span><b>${esc(por.nome || "")}</b> ${I.addUser} ${esc(quem.nome || "")}</span><button class="cs-ch-bt mini fim" data-s="ch-conv-nao" aria-label="Não aprovar">${I.nao}</button><button class="cs-ch-bt mini ok" data-s="ch-conv-sim" aria-label="Aprovar">${I.sim}</button>`;
+  }
 
   /* ---------- chamada chegando ---------- */
   const RECUSADAS = new Set(); let unEntrada = null;
@@ -360,7 +498,7 @@
     unEntrada = fb.onSnapshot(fb.query(C("chamadas"), fb.where("tocando", "array-contains", u.uid)), s => {
       const agora = Date.now();
       const lista = s.docs.map(x => ({ id: x.id, ...x.data({ serverTimestamps: "estimate" }) }))
-        .filter(c => c.estado !== "fim" && agora - A.ms(c.criadoEm) < 60000 && !RECUSADAS.has(c.id) && CH.id !== c.id && (c.dentro || []).length);
+        .filter(c => c.estado !== "fim" && agora - Math.max(A.ms(c.criadoEm), c.convidadoEm ? A.ms(c.convidadoEm) : 0) < 60000 && !RECUSADAS.has(c.id) && CH.id !== c.id && (c.dentro || []).length);
       if (lista.length && !CH.id) { if (EN.id !== lista[0].id) mostrarEntrada(lista[0]); }
       else if (EN.el && !lista.some(c => c.id === EN.id)) fecharEntrada();
     }, e => console.warn(e));
@@ -410,7 +548,9 @@
   const NE = { estado: null };
   const chaveAuto = () => "cs.auto." + eu();
   function cfgAuto() { try { return JSON.parse(localStorage.getItem(chaveAuto()) || "null") || { modo: "seguindo", uids: [] }; } catch (e) { return { modo: "ninguem", uids: [] }; } }
-  function listaAuto(c) { c = c || cfgAuto(); return c.modo === "seguindo" ? [...(SO.seguindo || [])] : c.modo === "escolhidos" ? (c.uids || []) : []; }
+  /* "seguindo" = quem eu sigo + quem já conversa comigo (conversa direta) */
+  const contatosDiretos = () => SO.chats.filter(c => c.tipo !== "grupo").flatMap(c => (c.membros || []).filter(u => u !== eu()));
+  function listaAuto(c) { c = c || cfgAuto(); return c.modo === "seguindo" ? [...new Set([...(SO.seguindo || []), ...contatosDiretos()])] : c.modo === "escolhidos" ? (c.uids || []) : []; }
   function podeAtenderSozinho(uid) { const c = cfgAuto(); return c.modo !== "ninguem" && listaAuto(c).includes(uid); }
   function salvarAuto(c) {
     try { localStorage.setItem(chaveAuto(), JSON.stringify(c)); } catch (e) { }
@@ -421,7 +561,7 @@
   window.CS_CHAMADAS_SAIR = () => { if (NV) NV.chamadasSair().catch(() => { }); NE.estado = null; };
   async function abrirPendente(p) {
     if (!p || !p.cid) return;
-    for (let k = 0; k < 100 && !(SO.user && SO.eu); k++) await new Promise(r => setTimeout(r, 150));
+    for (let k = 0; k < 300 && !(SO.user && SO.eu); k++) await new Promise(r => setTimeout(r, 150));
     if (!SO.user) return;
     try {
       const s = await fb.getDoc(D("chamadas", p.cid)); const d = s.exists() ? s.data() : null;
@@ -441,7 +581,7 @@
     });
     /* quem segue muda: atualiza a lista de "atender sozinho" */
     let ultSeg = "";
-    X.depois.push(() => { const k = [...(SO.seguindo || [])].sort().join(","); if (k !== ultSeg && SO.user) { ultSeg = k; if (cfgAuto().modo === "seguindo") salvarAuto(cfgAuto()); } });
+    X.depois.push(() => { const k = [...new Set([...(SO.seguindo || []), ...contatosDiretos()])].sort().join(","); if (k !== ultSeg && SO.user) { ultSeg = k; if (cfgAuto().modo === "seguindo") salvarAuto(cfgAuto()); } });
     document.addEventListener("visibilitychange", () => { if (!document.hidden && SO.user) lerEstado().then(() => { const t = A.topo(); if ((t && t.v === "config") || (!t && SO.tab === "conversas")) A.pintar(); }); });
   }
   const ativoNativo = () => !!(NE.estado && NE.estado.ativo && SO.user && NE.estado.uid === SO.user.uid);
@@ -555,8 +695,14 @@ body.cs-ch-on{overflow:hidden}
 .cs-ch-eu.traseira{transform:none}
 .cs-ch-aviso{margin:0 12px 6px;background:rgba(255,255,255,.12);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:.9rem}
 .cs-ch-aviso .btn{align-self:flex-start}
-.cs-ch-ctl{display:flex;justify-content:center;gap:18px;padding:14px 12px calc(22px + var(--sab,0px))}
-.cs-ch-bt{width:62px;height:62px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center;cursor:pointer}
+.cs-ch-ctl{display:flex;justify-content:center;gap:clamp(8px,3vw,16px);padding:14px 10px calc(22px + var(--sab,0px))}
+.cs-ch-ctl .cs-ch-bt[hidden]{display:none}
+.cs-ch-conv{display:flex;align-items:center;gap:10px;margin:0 12px 8px;padding:8px 10px;border-radius:18px;background:rgba(255,255,255,.14);font-size:.92rem}
+.cs-ch-conv[hidden]{display:none}
+.cs-ch-conv>span{flex:1;min-width:0;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.cs-ch-conv>span svg{width:16px;height:16px}
+.cs-ch-conv small{opacity:.7}
+.cs-ch-bt.mini{width:40px;height:40px;animation:none}.cs-ch-bt.mini svg{width:20px;height:20px}
+.cs-ch-bt{width:clamp(50px,14vw,60px);height:clamp(50px,14vw,60px);border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center;cursor:pointer}
 .cs-ch-bt svg{width:28px;height:28px}
 .cs-ch-bt.off{background:#fff;color:#111}
 .cs-ch-bt.fim{background:#E5484D}
