@@ -155,9 +155,13 @@ jobs:
         run: npx @capacitor/assets generate --android --iconBackgroundColor '#B026FF' --iconBackgroundColorDark '#B026FF' --splashBackgroundColor '#F2F4F9' --splashBackgroundColorDark '#0C1120'
 
       - name: Número da versão
+        id: ver
         run: |
-          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/" android/app/build.gradle
-          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          # +200: a conta senoveducacional começou a contar do zero; as versões precisam passar da 134 (vonescoelho)
+          V=$(( ${{ github.run_number }} + 200 ))
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          sed -i "s/versionCode 1$/versionCode $V/" android/app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"1.0.$V\"/" android/app/build.gradle
           grep -n "versionCode\|versionName" android/app/build.gradle
 
       - name: Compilar APK
@@ -176,8 +180,8 @@ jobs:
       - name: Publicar em Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-v${{ github.run_number }}
-          name: FlashPapo — versão de teste ${{ github.run_number }}
+          tag_name: apk-v${{ steps.ver.outputs.v }}
+          name: FlashPapo — versão ${{ steps.ver.outputs.v }}
           body: |
             APK de teste do FlashPapo.
             No celular: baixe **FlashPapo.apk** abaixo, abra o arquivo e permita "instalar apps desconhecidos".
