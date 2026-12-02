@@ -521,7 +521,8 @@ public class CameraActivity extends AppCompatActivity {
         bTimer.setVisibility(foto && !loop && timer > 0 && !ajustesAbertos ? View.VISIBLE : View.GONE);
         if (painelAjustes != null && painelAjustes.getVisibility() == View.VISIBLE) pintarAjustes();
         if (gravando == null && !capturandoLoop) {
-            tempo.setTextColor(Color.WHITE);
+            tempo.setTextColor(Color.WHITE); tempo.setBackground(null); tempo.setPadding(dp(12), dp(10), dp(12), dp(10));
+            tempo.setShadowLayer(dp(3), 0, dp(1), Color.argb(140, 0, 0, 0));
             tempo.setText(loop ? "Loop" : square > 0 ? "Square · " + Math.min(celulas.size() + 1, square) + " de " + square : dupla && !concorrente ? "Dupla · trás e frente" : "");
         }
     }
@@ -1326,12 +1327,14 @@ public class CameraActivity extends AppCompatActivity {
         FileOutputOptions op = new FileOutputOptions.Builder(saida).setDurationLimitMillis(maxSeg * 1000L).build();
         PendingRecording pr = video.getOutput().prepareRecording(this, op);
         boolean comSom = tocador != null && musicaPronta;
-        if (temAudio() && !comSom) { try { pr = pr.withAudioEnabled(); } catch (SecurityException e) { } }
+        boolean somDoMicro = false;
+        if (temAudio() && !comSom) { try { pr = pr.withAudioEnabled(); somDoMicro = true; } catch (SecurityException e) { } }
+        final boolean limparDepois = somDoMicro;
         gravando = pr.start(ex, ev -> {
             if (ev instanceof VideoRecordEvent.Finalize) {
                 VideoRecordEvent.Finalize fin = (VideoRecordEvent.Finalize) ev;
                 gravando = null; h.removeCallbacksAndMessages(null); pararMusica();
-                if (!fin.hasError() || fin.getError() == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED) concluir(saida, "video/mp4", true);
+                if (!fin.hasError() || fin.getError() == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED) { if (limparDepois) limparSom(saida); else concluir(saida, "video/mp4", true); }
                 else { pintarDisparo(); modos.setAlpha(1f); trocar.setAlpha(1f); galeria.setAlpha(1f); pintarFerramentas(); Toast.makeText(CameraActivity.this, "A gravação falhou. Tente de novo.", Toast.LENGTH_SHORT).show(); }
             }
         });
@@ -1378,10 +1381,24 @@ public class CameraActivity extends AppCompatActivity {
 
     private void relogio() {
         if (gravando == null) return;
-        long s = (System.currentTimeMillis() - inicio) / 1000, r = maxSeg - s;
-        tempo.setText(String.format(Locale.US, "● %d:%02d  (faltam %d:%02d)", s / 60, s % 60, Math.max(0, r) / 60, Math.max(0, r) % 60));
-        tempo.setTextColor(Color.rgb(255, 120, 140));
+        long s = (System.currentTimeMillis() - inicio) / 1000;
+        /* só o tempo gravado, numa pílula vermelha (como no iPhone) */
+        tempo.setText(String.format(Locale.US, "%d:%02d", s / 60, s % 60));
+        tempo.setTextColor(Color.WHITE); tempo.setShadowLayer(0, 0, 0, 0);
+        tempo.setBackground(pilula(Color.rgb(255, 59, 48), 0)); tempo.setPadding(dp(12), dp(4), dp(12), dp(4));
         h.postDelayed(this::relogio, 500);
+    }
+
+    /* tira o ruído de fundo do som gravado (automático); se não der, segue com o original */
+    private void limparSom(File f) {
+        ocupado = true; mostrarAviso("Limpando o som…", 0);
+        trabalho.execute(() -> {
+            File limpo = novoArquivo("mp4"); boolean ok = false;
+            try { ok = Ruido.limpar(f, limpo); } catch (Throwable t) { }
+            final File fim = ok ? limpo : f;
+            if (ok) { try { f.delete(); } catch (Throwable e) { } } else { try { limpo.delete(); } catch (Throwable e) { } }
+            h.post(() -> { ocupado = false; esconderAviso(); concluir(fim, "video/mp4", true); });
+        });
     }
 
     /* ---------- galeria ---------- */
