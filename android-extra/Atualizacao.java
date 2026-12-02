@@ -25,8 +25,8 @@ import org.json.JSONObject;
 /* Atualização do FlashPapo sem precisar baixar pelo navegador: confere a última versão publicada
    no GitHub (apk-vN), avisa com uma notificação pequena e baixa/instala pelo próprio app. */
 public class Atualizacao {
-    static final String API = "https://api.github.com/repos/vonescoelho/senov-provas/releases?per_page=8";
-    static final String PREFIXO_URL = "https://github.com/vonescoelho/senov-provas/releases/download/";
+    static final String API = "https://api.github.com/repos/senoveducacional/senov-provas/releases?per_page=8";
+    static final String PREFIXO_URL = "https://github.com/senoveducacional/senov-provas/releases/download/";
     static final String CANAL = "chatmil_atualizacoes";
     static final int ID_NOTIF = 7301;
     private static Handler h;
