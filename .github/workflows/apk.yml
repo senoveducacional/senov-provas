@@ -27,7 +27,7 @@ jobs:
 
       - name: Montar o app
         run: |
-          npm install --no-audit --no-fund
+          npm_config_onnxruntime_node_install_cuda=skip npm install --no-audit --no-fund
           pip install --quiet pillow
           python3 tools/build.py node_modules
 
