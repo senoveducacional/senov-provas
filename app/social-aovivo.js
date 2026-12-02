@@ -208,7 +208,7 @@
     "lv-part": () => {
       if (!LV.id) return; const p = LV.dono ? (SO.eu || {}) : {};
       const quem = LV.dono ? "@" + (p.usuario || "") : "";
-      A.sheetPartilha(`🔴 ${LV.dono ? "Estou" : "Tem gente"} ao vivo no MyFlash ${quem}! Abra o FlashPapo e assista: https://vonescoelho.github.io/senov-provas/`);
+      A.sheetPartilha(`🔴 ${LV.dono ? "Estou" : "Tem gente"} ao vivo no MyFlash ${quem}! Abra o FlashPapo e assista: https://senoveducacional.github.io/senov-provas/`);
     },
     "lv-mic": () => { if (!LV.local) return; LV.mic = !LV.mic; LV.local.getAudioTracks().forEach(t => t.enabled = LV.mic); const b = $("#lv-mic"); if (b) { b.innerHTML = LV.mic ? I.mic : I.micX; b.classList.toggle("off", !LV.mic); } },
     "lv-virar": async () => {

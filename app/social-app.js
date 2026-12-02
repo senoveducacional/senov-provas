@@ -8,8 +8,8 @@
   const X = window.SOCIAL.ext, A = window.SOCIAL._;
   const { SO, ic, esc, toast, pintar } = A;
   const $ = s => document.querySelector(s);
-  const REL = "https://api.github.com/repos/vonescoelho/senov-provas/releases?per_page=8";
-  const PREFIXO = "https://github.com/vonescoelho/senov-provas/releases/download/";
+  const REL = "https://api.github.com/repos/senoveducacional/senov-provas/releases?per_page=8";
+  const PREFIXO = "https://github.com/senoveducacional/senov-provas/releases/download/";
   const Cap = window.Capacitor;
   const NATIVO = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
   let NTP = null;

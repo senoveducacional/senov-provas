@@ -525,7 +525,7 @@
     "xf-c-conversa": el => { const x = itemPorId(el.dataset.id); window.fecharSheet(); if (!x) return; contarCompart(x.id); if (X.escolherConversa) X.escolherConversa(textoXF(x)); },
     "xf-c-fora": async el => {
       const x = itemPorId(el.dataset.id); window.fecharSheet(); if (!x) return;
-      const t = textoXF(x) + " · https://vonescoelho.github.io/senov-provas/";
+      const t = textoXF(x) + " · https://senoveducacional.github.io/senov-provas/";
       try { if (navigator.share) { await navigator.share({ title: "MyFlash", text: t }); contarCompart(x.id); return; } } catch (e) { return; }
       A.copiar(t); contarCompart(x.id); toast("Copiado.");
     },
@@ -552,6 +552,8 @@
         await F.apagarTudo("xflesh", id);
         ["pv", "seg"].forEach(k => { if (XF[k]) XF[k] = XF[k].filter(x => x.id !== id); });
         if (XF.fixo) XF.fixo.lista = XF.fixo.lista.filter(x => x.id !== id);
+        /* apagou o que publicou: os jogos voltam a ficar trancados até publicar de novo */
+        try { localStorage.setItem("cs.xfjogou", "1"); } catch (e) { }
         desenhar(true); toast("Apagado.");
       } catch (e) { toast(msgErro(e)); }
     },

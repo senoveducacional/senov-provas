@@ -2030,12 +2030,12 @@
       case "relac": try { await fb.updateDoc(D("users", eu()), { relac: v }); if (SO.eu) SO.eu.relac = v; window.fecharSheet(); if (v === "solteiro") { SO.tab = "conexoes"; lembrarTab(); } pintar(); } catch (e) { toast(msgErro(e)); } break;
       case "pf-aba": SO.pfAba = { ...(SO.pfAba || {}), [el.dataset.id]: el.dataset.v }; pintar(); break;
       case "perfil-qr": {
-        const u = (SO.eu && SO.eu.usuario) || "", link = `https://vonescoelho.github.io/senov-provas/?u=${encodeURIComponent(u)}`;
+        const u = (SO.eu && SO.eu.usuario) || "", link = `https://senoveducacional.github.io/senov-provas/?u=${encodeURIComponent(u)}`;
         window.abrirSheet(`<div class="cs-qr-box"><img src="https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=10&data=${encodeURIComponent(link)}" width="220" height="220" alt="QR code do perfil"><b>@${esc(u)}</b></div>
           <div class="row"><button class="btn primary" data-s="compartilhar-perfil" style="flex:1">${K.share} Compartilhar</button></div>`); break;
       }
       case "compartilhar-perfil": {
-        const u = (SO.eu && SO.eu.usuario) || "", t = `Me siga no FlashPapo: @${u} · https://vonescoelho.github.io/senov-provas/?u=${encodeURIComponent(u)}`;
+        const u = (SO.eu && SO.eu.usuario) || "", t = `Me siga no FlashPapo: @${u} · https://senoveducacional.github.io/senov-provas/?u=${encodeURIComponent(u)}`;
         try { if (navigator.share) { await navigator.share({ title: "FlashPapo", text: t }); break; } } catch (e) { break; }
         copiar(t); toast("Copiado."); break;
       }

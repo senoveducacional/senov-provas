@@ -1,7 +1,7 @@
 /* FlashPapo — recursos das conversas:
    - Localização (enviar a posição; aparece num mapinho e abre no Google Maps);
    - SOS: até 2 contatos de segurança; o NotePino (ou qualquer app) abre
-       https://vonescoelho.github.io/senov-provas/?sos=1&para=@USUARIO&lat=LATITUDE&lng=LONGITUDE
+       https://senoveducacional.github.io/senov-provas/?sos=1&para=@USUARIO&lat=LATITUDE&lng=LONGITUDE
      ou, direto no app Android,  flashpapo://sos?para=@USUARIO&lat=LATITUDE&lng=LONGITUDE
      e o FlashPapo manda o pedido de socorro com o mapa na conversa com esse @ (com data e hora);
    - Figurinhas próprias: foto da galeria, recorte, moldura, texto e Salvar (cada pessoa tem as suas);
@@ -93,7 +93,7 @@
     SOS.uids = uids; SOS.usuarios = uids.map(u => (P(u).usuario || "").toLowerCase()).filter(Boolean);
     await salvarSos(); window.fecharSheet(); toast("Salvo."); pintar();
   };
-  const LINK_SOS = "https://vonescoelho.github.io/senov-provas/?sos=1&para=@USUARIO&lat=LATITUDE&lng=LONGITUDE";
+  const LINK_SOS = "https://senoveducacional.github.io/senov-provas/?sos=1&para=@USUARIO&lat=LATITUDE&lng=LONGITUDE";
   X.acoes["sos-link"] = () => copiar(LINK_SOS);
 
   /* link de fora: ?sos=1&para=@x&lat=..&lng=.. (site) ou flashpapo://sos?para=@x&lat=..&lng=.. (app) */

@@ -380,7 +380,7 @@
     "fx-c-conversa": el => { const m = MS.porId.get(el.dataset.id); if (!m) return; window.fecharSheet(); contarCompart(m.id); if (X.escolherConversa) X.escolherConversa(textoFaixa(m)); },
     "fx-c-fora": async el => {
       const m = MS.porId.get(el.dataset.id); if (!m) return; window.fecharSheet();
-      const t = textoFaixa(m) + " · https://vonescoelho.github.io/senov-provas/";
+      const t = textoFaixa(m) + " · https://senoveducacional.github.io/senov-provas/";
       try { if (navigator.share) { await navigator.share({ title: m.titulo, text: t }); contarCompart(m.id); return; } } catch (e) { return; }
       A.copiar(t); contarCompart(m.id); toast("Copiado.");
     },
