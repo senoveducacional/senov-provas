@@ -87,8 +87,8 @@ public class ChamadasService extends Service {
         ch.setVibrationPattern(new long[]{0, 900, 600, 900, 600, 900});
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
-        NotificationChannel av = new NotificationChannel(CANAL_AVISOS, "Mensagens e seguidores", NotificationManager.IMPORTANCE_HIGH);
-        av.setDescription("Mensagens novas e quem começou a seguir você");
+        NotificationChannel av = new NotificationChannel(CANAL_AVISOS, "Mensagens", NotificationManager.IMPORTANCE_HIGH);
+        av.setDescription("Mensagens novas");
         av.enableVibration(true);
         av.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         nm.createNotificationChannel(av);
@@ -209,8 +209,8 @@ public class ChamadasService extends Service {
         } catch (Exception e) {
             stopSelf();
         }
-        /* aproveita o serviço em segundo plano para avisar quando houver versão nova do app */
-        try { Atualizacao.verificarENotificar(this); Atualizacao.agendar(this); } catch (Throwable t) { }
+        /* notificações só de mensagens e de chamadas: a versão nova aparece dentro do app, sem aviso na barra */
+        try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(Atualizacao.ID_NOTIF); } catch (Throwable t) { }
     }
 
     @Override
@@ -221,7 +221,7 @@ public class ChamadasService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (reg == null || !u.getUid().equals(uidOuvindo)) { ouvir(u.getUid()); ouvirMensagens(u.getUid()); ouvirSeguidores(u.getUid()); }
+        if (reg == null || !u.getUid().equals(uidOuvindo)) { ouvir(u.getUid()); ouvirMensagens(u.getUid()); }
         return START_STICKY;
     }
 
@@ -251,8 +251,9 @@ public class ChamadasService extends Service {
         if ("fim".equals(d.getString("estado"))) return false;
         Object dentro = d.get("dentro");
         if (!(dentro instanceof List) || ((List<?>) dentro).isEmpty()) return false;
-        Timestamp t = d.getTimestamp("criadoEm");
+        Timestamp t = d.getTimestamp("criadoEm"), tc = d.getTimestamp("convidadoEm");
         long criado = t != null ? t.toDate().getTime() : System.currentTimeMillis();
+        if (tc != null) criado = Math.max(criado, tc.toDate().getTime()); /* chamado no meio de uma chamada */
         return System.currentTimeMillis() - criado < 60000;
     }
 
