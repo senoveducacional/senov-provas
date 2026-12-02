@@ -155,7 +155,7 @@
       <svg class="xf-qc-logo" viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="xfqg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF3D7F"/><stop offset=".55" stop-color="#B026FF"/><stop offset="1" stop-color="#6D28FF"/></linearGradient></defs>
         <path transform="scale(2)" fill="url(#xfqg)" stroke="url(#xfqg)" stroke-width="4" stroke-linejoin="round" d="M21 22Q21 8 35 8H56A30 30 0 0 1 56 68H41V78L15 92L21 78Z"/>
         <path class="xf-qc-vaga" transform="translate(112 76)" d="${PECA}"/></svg>
-      <button class="xf-qc-peca" id="xf-qc-peca" aria-label="Criar MyFlash"><svg viewBox="-42 -42 84 84"><path d="${PECA}" fill="#fff"/><path d="M0 -15Q2.3 -2.3 15 0Q2.3 2.3 0 15Q-2.3 2.3 -15 0Q-2.3 -2.3 0 -15Z" fill="#B026FF"/></svg></button>
+      <button class="xf-qc-peca" id="xf-qc-peca" aria-label="Encaixar a peça"><svg viewBox="-42 -42 84 84" style="transform:rotate(${JG.rot || 0}deg);transition:transform .2s"><path d="${PECA}" fill="#fff"/><path d="M0 -15Q2.3 -2.3 15 0Q2.3 2.3 0 15Q-2.3 2.3 -15 0Q-2.3 -2.3 0 -15Z" fill="#B026FF"/></svg></button>
     </div>`;
   }
   function encaixar(qc, peca) {
@@ -175,8 +175,14 @@
     const soltar = ev => {
       peca.removeEventListener("pointermove", mover); peca.removeEventListener("pointerup", soltar); peca.removeEventListener("pointercancel", soltar);
       const lg = qc.querySelector(".xf-qc-logo").getBoundingClientRect(), k = lg.width / 200;
-      const d = Math.hypot(ev.clientX - (lg.left + 112 * k), ev.clientY - (lg.top + 76 * k));
-      if (!moveu || d < 46 * k + 10) encaixar(qc, peca); else { peca.style.transition = "left .3s ease, top .3s ease"; peca.style.left = ""; peca.style.top = ""; }
+      const d = Math.hypot(ev.clientX - (lg.left + 112 * k), ev.clientY - (lg.top + 76 * k)), nv = nivel("qc");
+      /* nível 1: um toque encaixa; depois precisa arrastar, com menos folga; do nível 3 em diante a peça vem girada e cada toque gira 90° */
+      const tol = Math.max(12, 46 - 6 * (nv - 1));
+      if (!moveu) {
+        if (nv >= 3) { JG.rot = ((JG.rot || 0) + 90) % 360; const sv = peca.querySelector("svg"); if (sv) sv.style.transform = `rotate(${JG.rot}deg)`; peca.style.left = ""; peca.style.top = ""; return; }
+        if (nv === 1) return encaixar(qc, peca);
+      } else if (d < tol * k + 6 && !(JG.rot % 360)) return encaixar(qc, peca);
+      peca.style.transition = "left .3s ease, top .3s ease"; peca.style.left = ""; peca.style.top = "";
     };
     peca.addEventListener("pointermove", mover); peca.addEventListener("pointerup", soltar); peca.addEventListener("pointercancel", soltar);
   });
@@ -195,16 +201,32 @@
   }
   X.festa = festa;
   /* ---------- joguinhos quando ainda não tem vídeo ---------- */
-  const JG = { jogo: "qc", cartas: null, viradas: [], pares: 0, bolhas: 0 };
-  const EMO_MEM = ["🐶", "🍕", "🚀", "🌈", "🎸", "🍉", "🦄", "⚽", "🌻", "🐙"];
+  const JG = { jogo: "qc", cartas: null, viradas: [], pares: 0, bolhas: 0, rot: 0, meta: 4 };
+  const EMO_MEM = ["🐶", "🍕", "🚀", "🌈", "🎸", "🍉", "🦄", "⚽", "🌻", "🐙", "🐱", "🍩", "🎨", "🐢", "🍓", "🚲", "🦋", "🎧", "🌵", "🐼", "🍔", "⛵", "🦊", "🎲"];
+  /* níveis: cada jogo guarda o seu (neste aparelho) e fica um pouco mais difícil a cada vitória */
+  const NIV_K = "cs.xfnivel";
+  const nivel = j => { try { return Math.max(1, (JSON.parse(localStorage.getItem(NIV_K) || "{}")[j]) || 1); } catch (e) { return 1; } };
+  function subirNivel(j) { try { const o = JSON.parse(localStorage.getItem(NIV_K) || "{}"); o[j] = Math.min(30, (o[j] || 1) + 1); localStorage.setItem(NIV_K, JSON.stringify(o)); } catch (e) { } }
+  const paresDoNivel = () => Math.min(10, 3 + nivel("mem"));
+  const metaBolhas = () => Math.min(30, 8 + 2 * nivel("bol"));
+  const bombas = () => Math.min(4, Math.max(0, nivel("bol") - 2));
   function novasCartas() {
-    const e = [...EMO_MEM].sort(() => Math.random() - 0.5).slice(0, 4), l = [...e, ...e].sort(() => Math.random() - 0.5);
-    JG.cartas = l.map((v, i) => ({ i, v, aberta: false, ok: false })); JG.viradas = []; JG.pares = 0;
+    const n = paresDoNivel();
+    /* evita repetir os desenhos da rodada anterior */
+    let ult = []; try { ult = JSON.parse(localStorage.getItem("cs.xfmemult") || "[]"); } catch (e) { }
+    const mix = l => l.sort(() => Math.random() - 0.5);
+    const e = [...mix(EMO_MEM.filter(x => !ult.includes(x))), ...mix(EMO_MEM.filter(x => ult.includes(x)))].slice(0, n);
+    try { localStorage.setItem("cs.xfmemult", JSON.stringify(e)); } catch (er) { }
+    const l = mix([...e, ...e]);
+    JG.cartas = l.map((v, i) => ({ i, v, aberta: false, ok: false })); JG.viradas = []; JG.pares = 0; JG.meta = n;
   }
+  function novaRodada() { JG.cartas = null; JG.bolhas = 0; JG.rot = nivel("qc") >= 3 ? [90, 180, 270][Math.floor(Math.random() * 3)] : 0; }
+  novaRodada();
   const JOGOS = [["qc", "🧩", "Quebra-cabeça"], ["mem", "🃏", "Memória"], ["bol", "🎈", "Balões"]];
   const jaJogou = () => { try { return localStorage.getItem("cs.xfjogou") === "1"; } catch (e) { return false; } };
   /* acertou tudo: festa, marca que já jogou (os jogos só voltam depois de publicar) e abre a câmera */
   function venceu() {
+    subirNivel(JG.jogo); novaRodada();
     try { localStorage.setItem("cs.xfjogou", "1"); } catch (e) { }
     setTimeout(() => { if (X.criarXFlesh) X.criarXFlesh(); setTimeout(repintarJogo, 900); }, 1300);
   }
@@ -212,19 +234,21 @@
     if (jaJogou()) return `<div class="xf-jg-area xf-jg-so"><button class="xf-jg-cam" data-s="xf-criar-xf" aria-label="Publique um MyFlash para jogar de novo">${I.camera}</button><span class="xf-jg-cad" aria-hidden="true">🎮🔒</span></div>`;
     const k = JOGOS.findIndex(j => j[0] === JG.jogo), prox = JOGOS[(k + 1) % JOGOS.length];
     const troca = `<button class="xf-jg-troca" data-s="xf-jogo" data-v="${prox[0]}" aria-label="Trocar jogo: ${prox[2]}"><span>${JOGOS[k][1]}</span><i>↻</i></button>`;
+    const nv = nivel(JG.jogo), selo = `<span class="xf-jg-nv" aria-label="Nível ${nv}">⭐${nv}</span>`;
     let corpo = "";
     if (JG.jogo === "mem") {
       if (!JG.cartas) novasCartas();
-      corpo = `<div class="xf-mem">${JG.cartas.map(c => `<button class="xf-carta ${c.aberta || c.ok ? "aberta" : ""} ${c.ok ? "ok" : ""}" data-s="xf-carta" data-v="${c.i}" aria-label="Carta"><span>${c.aberta || c.ok ? c.v : ""}</span></button>`).join("")}</div>
-        ${JG.pares === 4 ? `<button class="xf-denovo" data-s="xf-mem-novo" aria-label="Jogar de novo">↻</button>` : ""}`;
+      corpo = `<div class="xf-mem ${JG.cartas.length > 12 ? "xf-mem-g" : ""}">${JG.cartas.map(c => `<button class="xf-carta ${c.aberta || c.ok ? "aberta" : ""} ${c.ok ? "ok" : ""}" data-s="xf-carta" data-v="${c.i}" aria-label="Carta"><span>${c.aberta || c.ok ? c.v : ""}</span></button>`).join("")}</div>
+`;
     } else if (JG.jogo === "bol") {
-      corpo = `<div class="xf-bol" id="xf-bol">${Array.from({ length: 10 }, (_, i) => `<button class="xf-bolha" data-s="xf-bolha" style="--x:${8 + (i * 9) % 80}%;--d:${(i * 0.7) % 4}s;--t:${5 + (i % 4)}s" aria-label="Bolha">${["🎈", "🫧", "🎈", "⭐", "🫧"][i % 5]}</button>`).join("")}</div><b class="xf-placar">${JG.bolhas}</b>`;
+      const nb = nivel("bol"), vel = Math.max(2.2, 5 - 0.35 * (nb - 1)), qb = bombas();
+      corpo = `<div class="xf-bol" id="xf-bol">${Array.from({ length: 10 }, (_, i) => `<button class="xf-bolha" data-s="xf-bolha" style="--x:${8 + (i * 9) % 80}%;--d:${(i * 0.7) % 4}s;--t:${(vel + (i % 4) * 0.5).toFixed(2)}s" aria-label="Bolha">${["🎈", "🫧", "🎈", "⭐", "🫧"][i % 5]}</button>`).join("")}${Array.from({ length: qb }, (_, i) => `<button class="xf-bolha xf-bomba" data-s="xf-bomba" style="--x:${15 + (i * 23) % 70}%;--d:${(1.3 + i * 1.1).toFixed(1)}s;--t:${(vel + 0.4).toFixed(2)}s" aria-label="Bomba">💣</button>`).join("")}</div><b class="xf-placar">${JG.bolhas}/${metaBolhas()}</b>`;
     } else corpo = quebraCabeca();
-    return `<div class="xf-jg-area">${corpo}</div>${troca}`;
+    return `<div class="xf-jg-area">${selo}${corpo}</div>${troca}`;
   }
   function repintarJogo() { const v = document.querySelector(".xf-vazio"); if (v) v.innerHTML = htmlJogo(); }
   Object.assign(X.acoes, {
-    "xf-jogo": el => { JG.jogo = el.dataset.v; if (JG.jogo === "bol") JG.bolhas = 0; repintarJogo(); },
+    "xf-jogo": el => { JG.jogo = el.dataset.v; JG.bolhas = 0; JG.viradas = []; repintarJogo(); },
     "xf-mem-novo": () => { novasCartas(); repintarJogo(); },
     "xf-carta": el => {
       const c = JG.cartas && JG.cartas[+el.dataset.v]; if (!c || c.ok || c.aberta || JG.viradas.length >= 2) return;
@@ -233,16 +257,27 @@
         const [a, b] = JG.viradas;
         if (a.v === b.v) {
           a.ok = b.ok = true; JG.viradas = []; JG.pares++;
-          const r = el.getBoundingClientRect(); festa(r.left + r.width / 2, r.top + r.height / 2, JG.pares === 4 ? 26 : 8);
-          setTimeout(repintarJogo, 250); if (JG.pares === 4) { JG.cartas = null; venceu(); }
-        } else setTimeout(() => { a.aberta = b.aberta = false; JG.viradas = []; repintarJogo(); }, 750);
+          const fim = JG.pares >= JG.meta;
+          const r = el.getBoundingClientRect(); festa(r.left + r.width / 2, r.top + r.height / 2, fim ? 26 : 8);
+          setTimeout(repintarJogo, 250); if (fim) venceu();
+        } else setTimeout(() => { a.aberta = b.aberta = false; JG.viradas = []; repintarJogo(); }, Math.max(380, 800 - 45 * (nivel("mem") - 1)));
       }
     },
     "xf-bolha": el => {
       const r = el.getBoundingClientRect(); el.classList.add("pop"); el.disabled = true; JG.bolhas++;
-      festa(r.left + r.width / 2, r.top + r.height / 2, JG.bolhas >= 10 ? 26 : 5);
-      const p = document.querySelector(".xf-placar"); if (p) p.textContent = JG.bolhas;
-      if (JG.bolhas >= 10) { JG.bolhas = 0; venceu(); }
+      const meta = metaBolhas();
+      festa(r.left + r.width / 2, r.top + r.height / 2, JG.bolhas >= meta ? 26 : 5);
+      const p = document.querySelector(".xf-placar"); if (p) p.textContent = `${JG.bolhas}/${meta}`;
+      /* a bolha volta a subir depois (assim sempre dá para chegar na meta) */
+      setTimeout(() => { el.classList.remove("pop"); el.disabled = false; }, 900);
+      if (JG.bolhas >= meta) venceu();
+    },
+    "xf-bomba": el => {
+      JG.bolhas = Math.max(0, JG.bolhas - 2); el.classList.add("pop");
+      const b = document.getElementById("xf-bol"); if (b) { b.classList.remove("treme"); void b.offsetWidth; b.classList.add("treme"); }
+      try { navigator.vibrate && navigator.vibrate(120); } catch (e) { }
+      const p = document.querySelector(".xf-placar"); if (p) p.textContent = `${JG.bolhas}/${metaBolhas()}`;
+      setTimeout(() => el.classList.remove("pop"), 900);
     }
   });
   /* pausa para jogar no meio do feed (depois do 6º vídeo, ou no fim se houver menos) */
@@ -651,6 +686,11 @@ body.cs-xf.cs-xf-claro .nav button[aria-current="page"]{color:var(--primary)}bod
 .xf-vazio:has(.spin){justify-content:center;padding-top:20px}
 .xf-jg-area{position:relative;width:min(88vw,360px);flex:1 1 auto;max-height:440px;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .xf-jg-troca{display:inline-flex;align-items:center;gap:8px;height:52px;padding:0 18px 0 14px;border-radius:999px;border:0;background:linear-gradient(135deg,#FF3D7F,#B026FF);color:#fff;font:inherit;font-size:1.5rem;box-shadow:0 8px 20px rgba(176,38,255,.35);cursor:pointer;flex:none}
+.xf-jg-nv{position:absolute;top:6px;left:8px;z-index:2;font-size:.85rem;font-weight:800;color:#B026FF;background:rgba(176,38,255,.1);border-radius:999px;padding:3px 9px}
+.xf-mem.xf-mem-g{grid-template-columns:repeat(5,52px);gap:8px}.xf-mem.xf-mem-g .xf-carta{width:52px;height:66px;font-size:1.5rem}
+.xf-bomba{font-size:2rem}
+.xf-bol.treme{animation:xfTreme .35s}
+@keyframes xfTreme{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .xf-jg-troca i{font-style:normal;font-size:1.05rem;opacity:.9}
 .xf-jg-so{justify-content:center;gap:10px}
 .xf-jg-cad{font-size:1.3rem;opacity:.75}
