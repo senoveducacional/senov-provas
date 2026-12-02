@@ -296,8 +296,11 @@ service cloud.firestore {
         && eu() in chatDe(request.resource.data.chatId).membros
         && request.resource.data.membros == chatDe(request.resource.data.chatId).membros
         && request.resource.data.membros.size() <= 512;
+      // convite no meio da chamada: só cresce (ninguém é tirado da lista) e no máximo 8 pessoas
       allow update: if logado() && eu() in resource.data.membros
-        && mudou().hasOnly(['dentro', 'tocando', 'estado', 'atualizadoEm']);
+        && mudou().hasOnly(['dentro', 'tocando', 'estado', 'atualizadoEm', 'convite', 'membros', 'convidadoEm'])
+        && (!('membros' in mudou()) || (request.resource.data.membros.size() <= 8
+            && resource.data.membros.toSet().difference(request.resource.data.membros.toSet()).size() == 0));
       match /sinais/{sid} {
         allow read, delete: if logado() && (resource.data.para == eu() || resource.data.de == eu());
         allow create: if logado() && request.resource.data.de == eu()
