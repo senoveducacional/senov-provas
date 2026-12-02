@@ -209,7 +209,7 @@
     setTimeout(() => { if (X.criarXFlesh) X.criarXFlesh(); setTimeout(repintarJogo, 900); }, 1300);
   }
   function htmlJogo() {
-    if (jaJogou()) return `<div class="xf-jg-area xf-jg-so"><button class="xf-jg-cam" data-s="xf-criar-xf" aria-label="Criar MyFlash">${I.camera}</button></div>`;
+    if (jaJogou()) return `<div class="xf-jg-area xf-jg-so"><button class="xf-jg-cam" data-s="xf-criar-xf" aria-label="Publique um MyFlash para jogar de novo">${I.camera}</button><span class="xf-jg-cad" aria-hidden="true">🎮🔒</span></div>`;
     const k = JOGOS.findIndex(j => j[0] === JG.jogo), prox = JOGOS[(k + 1) % JOGOS.length];
     const troca = `<button class="xf-jg-troca" data-s="xf-jogo" data-v="${prox[0]}" aria-label="Trocar jogo: ${prox[2]}"><span>${JOGOS[k][1]}</span><i>↻</i></button>`;
     let corpo = "";
@@ -245,6 +245,9 @@
       if (JG.bolhas >= 10) { JG.bolhas = 0; venceu(); }
     }
   });
+  /* pausa para jogar no meio do feed (depois do 6º vídeo, ou no fim se houver menos) */
+  const POS_JOGO = 6;
+  const slideJogo = () => `<section class="xf-it xf-art xf-jogo-it" data-id="art-jogo"><div class="xf-vazio">${htmlJogo()}</div></section>`;
   function desenhar(doTopo) {
     const el = montar(), feed = el.querySelector("#xf-feed"), l = lista();
     el.querySelectorAll("[data-s=xf-modo]").forEach(b => b.setAttribute("aria-pressed", String(!XF.fixo && b.dataset.v === XF.modo)));
@@ -261,18 +264,24 @@
     const ja = new Map([...feed.querySelectorAll(".xf-it")].map(n => [n.dataset.id, n]));
     const html = [], ordem = [];
     l.forEach((x, i) => {
+      if (!XF.fixo && i === POS_JOGO) ordem.push("art-jogo");
       ordem.push(x.id);
       if (!XF.fixo && i > 0 && i % 7 === 0 && destaques.length) { const m = destaques[(i / 7 - 1) % destaques.length]; ordem.splice(ordem.length - 1, 0, "art-" + m.id + "-" + i); }
     });
+    if (!XF.fixo && l.length <= POS_JOGO) ordem.push("art-jogo");
     if (doTopo || ordem.length < ja.size || [...ja.keys()].some((k, i) => ordem[i] !== k && !k.startsWith("art-"))) {
       XF.obs.disconnect(); pararAtual();
-      feed.innerHTML = l.map((x, i) => (!XF.fixo && i > 0 && i % 7 === 0 && destaques.length ? cartaoArtista(destaques[(i / 7 - 1) % destaques.length], i) : "") + itemHtml(x)).join("");
+      feed.innerHTML = l.map((x, i) => (!XF.fixo && i === POS_JOGO ? slideJogo() : "") + (!XF.fixo && i > 0 && i % 7 === 0 && destaques.length ? cartaoArtista(destaques[(i / 7 - 1) % destaques.length], i) : "") + itemHtml(x)).join("")
+        + (!XF.fixo && l.length <= POS_JOGO ? slideJogo() : "");
       feed.scrollTop = 0;
       if (XF.fixo && XF.fixo.id) { const n = feed.querySelector(`[data-id="${CSS.escape(XF.fixo.id)}"]`); if (n) feed.scrollTop = n.offsetTop; }
     } else {
       const tem = new Set(ja.keys());
       const frag = l.filter(x => !tem.has(x.id)).map(itemHtml).join("");
       if (frag) feed.insertAdjacentHTML("beforeend", frag);
+      /* a pausa para jogar fica depois do 6º vídeo, mesmo quando chegam vídeos novos */
+      const g = feed.querySelector('[data-id="art-jogo"]'), vs = [...feed.querySelectorAll(".xf-it:not(.xf-art)")];
+      if (g && vs.length > POS_JOGO && vs[POS_JOGO - 1].nextElementSibling !== g) vs[POS_JOGO - 1].after(g);
     }
     feed.querySelectorAll(".xf-it").forEach(n => XF.obs.observe(n));
   }
@@ -643,7 +652,10 @@ body.cs-xf.cs-xf-claro .nav button[aria-current="page"]{color:var(--primary)}bod
 .xf-jg-area{position:relative;width:min(88vw,360px);flex:1 1 auto;max-height:440px;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .xf-jg-troca{display:inline-flex;align-items:center;gap:8px;height:52px;padding:0 18px 0 14px;border-radius:999px;border:0;background:linear-gradient(135deg,#FF3D7F,#B026FF);color:#fff;font:inherit;font-size:1.5rem;box-shadow:0 8px 20px rgba(176,38,255,.35);cursor:pointer;flex:none}
 .xf-jg-troca i{font-style:normal;font-size:1.05rem;opacity:.9}
-.xf-jg-so{justify-content:center}
+.xf-jg-so{justify-content:center;gap:10px}
+.xf-jg-cad{font-size:1.3rem;opacity:.75}
+.xf-jogo-it{background:linear-gradient(180deg,#14102a,#1d1130)}
+.xf-jogo-it .xf-vazio{height:100%;min-height:0}
 .xf-jg-cam{width:92px;height:92px;border-radius:50%;border:0;background:linear-gradient(135deg,#25F4EE,#FE2C55);color:#fff;display:grid;place-items:center;box-shadow:0 10px 28px rgba(254,44,85,.35);cursor:pointer}
 .xf-jg-cam svg{width:40px;height:40px}
 .xf-live-ic{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#FF3D57,#FF2D95)}.xf-live-ic i{width:9px;height:9px;border-radius:50%;background:#fff}
