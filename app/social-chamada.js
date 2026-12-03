@@ -118,21 +118,32 @@
     }
   }
 
-  /* redução de ruído extra (além da do celular): corta o ronco grave e abaixa o fundo nas pausas da fala
-     (portão de ruído que aprende o nível do ambiente). Se o áudio do app não puder rodar, segue o microfone normal. */
-  const PORTAO = `class Portao extends AudioWorkletProcessor{constructor(){super();this.piso=-55;this.g=1;this.aberto=0;this.n=0;this.soma=0}
+  /* redução de ruído extra (além da do celular), em tempo real: analisa o som em pedacinhos de ~10 ms,
+     aprende o ruído de fundo (o "piso" de cada frequência) e abaixa só ele — ventilador, chiado, ronco —
+     mesmo enquanto a pessoa fala. Se o áudio do app não puder rodar, segue o microfone normal. */
+  const LIMPA = `class Limpa extends AudioWorkletProcessor{constructor(){super();const N=512;this.N=N;this.H=N/2;this.B=N/2+1;
+this.win=new Float32Array(N);for(let i=0;i<N;i++)this.win[i]=Math.sqrt(0.5-0.5*Math.cos(2*Math.PI*i/N));
+this.inb=new Float32Array(N);this.nin=0;this.outb=new Float32Array(N+128);this.olap=new Float32Array(N);this.fila=new Float32Array(4096);this.qi=0;this.qo=0;this.qn=0;
+this.re=new Float32Array(N);this.im=new Float32Array(N);this.P=new Float32Array(this.B);this.Pmin=new Float32Array(this.B);this.g=new Float32Array(this.B).fill(1);this.q=0;
+const L=Math.log2(N);this.rev=new Uint16Array(N);for(let i=0;i<N;i++){let r=0;for(let b=0;b<L;b++)r|=((i>>b)&1)<<(L-1-b);this.rev[i]=r}
+this.cs=new Float32Array(N/2);this.sn=new Float32Array(N/2);for(let i=0;i<N/2;i++){this.cs[i]=Math.cos(2*Math.PI*i/N);this.sn[i]=Math.sin(2*Math.PI*i/N)}
+this.hz=sampleRate/N}
+fft(re,im,inv){const N=this.N,rev=this.rev;for(let i=0;i<N;i++){const j=rev[i];if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+for(let len=2;len<=N;len<<=1){const h=len>>1,st=N/len;for(let i=0;i<N;i+=len)for(let k=0;k<h;k++){const c=this.cs[k*st],s=inv?this.sn[k*st]:-this.sn[k*st];const a=i+k,b=a+h;const xr=re[b]*c-im[b]*s,xi=re[b]*s+im[b]*c;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi}}
+if(inv)for(let i=0;i<N;i++){re[i]/=N;im[i]/=N}}
+quadro(){const N=this.N,B=this.B,re=this.re,im=this.im;for(let i=0;i<N;i++){re[i]=this.inb[i]*this.win[i];im[i]=0}this.fft(re,im,false);this.q++;
+for(let k=0;k<B;k++){const p=re[k]*re[k]+im[k]*im[k];this.P[k]=this.q===1?p:0.75*this.P[k]+0.25*p;
+if(this.q<=20)this.Pmin[k]=this.q===1?this.P[k]:Math.min(this.Pmin[k],this.P[k]);else this.Pmin[k]=Math.min(this.P[k],this.Pmin[k]*1.0018+1e-14);
+const ru=Math.sqrt(this.Pmin[k]*2.2),m=Math.sqrt(p)+1e-9;let gk=1-1.4*ru/m;gk=gk<0.14?0.14:gk>1?1:gk;if(k*this.hz<75)gk=Math.min(gk,0.12);
+const ant=this.g[k];this.g[k]=gk>ant?0.65*gk+0.35*ant:0.35*gk+0.65*ant}
+for(let k=0;k<B;k++){const v=Math.max(this.g[k],this.g[k>0?k-1:0],this.g[k<B-1?k+1:B-1]);re[k]*=v;im[k]*=v;if(k>0&&k<N/2){re[N-k]=re[k];im[N-k]=-im[k]}}
+this.fft(re,im,true);for(let i=0;i<N;i++)this.olap[i]+=re[i]*this.win[i];
+for(let i=0;i<this.H;i++){this.fila[this.qi]=this.olap[i];this.qi=(this.qi+1)&4095;this.qn++}
+this.olap.copyWithin(0,this.H);this.olap.fill(0,N-this.H)}
 process(ins,outs){const i=ins[0]&&ins[0][0],o=outs[0][0];if(!i){return true}
-for(let k=0;k<i.length;k++)this.soma+=i[k]*i[k];this.n+=i.length;
-if(this.n>=1024){const db=10*Math.log10(this.soma/this.n+1e-12);this.soma=0;this.n=0;
-if(db>-80){this.b=(this.b||0)+1;
-if(this.b<=40)this.piso=this.b===1?db:Math.min(this.piso,db);
-else{this.cont=db>this.piso+8?(this.cont||0)+1:0;
-this.piso=db<this.piso?0.6*this.piso+0.4*db:Math.min(this.piso+(this.cont>140?0.5:0.07),-28);}
-this.piso=Math.max(this.piso,-85);}
-if(db>this.piso+8)this.aberto=12;else if(this.aberto>0)this.aberto--;}
-const alvo=this.aberto>0?1:0.15;
-for(let k=0;k<i.length;k++){this.g+=(alvo-this.g)*(alvo>this.g?0.02:0.0012);o[k]=i[k]*this.g}
-return true}}registerProcessor("portao",Portao);`;
+for(let k=0;k<i.length;k++){this.inb[this.nin++]=i[k];if(this.nin===this.N){this.quadro();this.inb.copyWithin(0,this.H);this.nin=this.N-this.H}}
+for(let k=0;k<o.length;k++){if(this.qn>0){o[k]=this.fila[this.qo];this.qo=(this.qo+1)&4095;this.qn--}else o[k]=0}
+return true}}registerProcessor("limpa",Limpa);`;
   async function semRuido(st) {
     if (!st || !st.getAudioTracks().length) return st;
     let ac = null;
@@ -140,11 +151,11 @@ return true}}registerProcessor("portao",Portao);`;
       ac = new (window.AudioContext || window.webkitAudioContext)();
       try { await ac.resume(); } catch (e) { }
       if (ac.state !== "running" || !ac.audioWorklet) throw 0;
-      const url = URL.createObjectURL(new Blob([PORTAO], { type: "application/javascript" }));
+      const url = URL.createObjectURL(new Blob([LIMPA], { type: "application/javascript" }));
       await ac.audioWorklet.addModule(url); URL.revokeObjectURL(url);
       const src = ac.createMediaStreamSource(new MediaStream(st.getAudioTracks()));
       const hp = ac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 90; hp.Q.value = 0.7;
-      const pt = new AudioWorkletNode(ac, "portao", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      const pt = new AudioWorkletNode(ac, "limpa", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       const dest = ac.createMediaStreamDestination();
       src.connect(hp); hp.connect(pt); pt.connect(dest);
       const out = new MediaStream([...dest.stream.getAudioTracks(), ...st.getVideoTracks()]);
@@ -212,9 +223,11 @@ return true}}registerProcessor("portao",Portao);`;
     CH.un.push(fb.onSnapshot(D("chamadas", cid), s => {
       if (CH.id !== cid) return;
       const d = s.exists() ? s.data() : null;
-      if (!d || d.estado === "fim") { if (CH.d && (CH.d.dentro || []).length > 1) toast("Chamada encerrada."); return sair(true); }
+      if (!d || d.estado === "fim") { toast(CH.d && (CH.d.dentro || []).length > 1 ? "Chamada encerrada." : "Não atendeu."); return sair(true); }
       CH.d = d;
       const dentro = d.dentro || [];
+      /* todo mundo saiu e só eu fiquei: encerra também (não fica "Aguardando…" sozinho) */
+      if (CH.t0 && dentro.length <= 1) { toast("Chamada encerrada."); return sair(); }
       if (dentro.length > 1 && !CH.t0) CH.t0 = Date.now();
       if (dentro.length > 1) pararChamando();
       for (const uid of [...CH.pcs.keys()]) if (!dentro.includes(uid)) fecharPeer(uid);
@@ -236,6 +249,8 @@ return true}}registerProcessor("portao",Portao);`;
   async function sair(remoto) {
     if (!CH.id) return;
     const cid = CH.id, d = CH.d;
+    /* desliguei: avisa na hora quem está na chamada (antes de fechar as conexões) */
+    if (!remoto) for (const uid of CH.pcs.keys()) sinal(uid, "tchau", {});
     pararChamando();
     CH.un.forEach(f => { try { f(); } catch (e) { } }); CH.un = [];
     [...CH.pcs.keys()].forEach(fecharPeer);
@@ -249,8 +264,8 @@ return true}}registerProcessor("portao",Portao);`;
     if (remoto) return;
     try {
       const resto = ((d && d.dentro) || []).filter(x => x !== eu());
-      const direta = d && (d.membros || []).length <= 2;
-      const fim = resto.length === 0 || (direta && resto.length <= 1);
+      /* sobrou só uma pessoa (ou ninguém): a chamada acaba para todos */
+      const fim = resto.length <= 1;
       await fb.updateDoc(D("chamadas", cid), { dentro: fb.arrayRemove(eu()), atualizadoEm: TS(), ...(fim ? { estado: "fim", tocando: [] } : {}) });
     } catch (e) { console.warn(e); }
   }
@@ -287,7 +302,7 @@ return true}}registerProcessor("portao",Portao);`;
         if (CH.pcs.get(uid) !== p || pc.connectionState === "connected") return;
         const outros = ((CH.d && CH.d.dentro) || []).filter(u => u !== eu());
         if (outros.length <= 1) { toast("A ligação caiu."); sair(); }
-      }, 20000);
+      }, 10000);
       atualizarUI();
     };
     setTimeout(() => { if (CH.pcs.get(uid) === p && pc.connectionState !== "connected") avisoConexao(); }, 25000);
@@ -314,8 +329,14 @@ return true}}registerProcessor("portao",Portao);`;
       sinal(s.de, "answer", { type: an.type, sdp: an.sdp }); await esvaziar(p);
     } else if (s.t === "answer") {
       if (p && p.pc.signalingState === "have-local-offer") { await p.pc.setRemoteDescription(d); await esvaziar(p); }
+    } else if (s.t === "tchau") {
+      fecharPeer(s.de);
+      const outros = ((CH.d && CH.d.dentro) || []).filter(u => u !== eu() && u !== s.de);
+      if (!outros.length) { toast("Chamada encerrada."); sair(true); }
     } else if (s.t === "cam" && p) {
-      p.camOn = !!(d && d.on); atualizarUI();
+      const antes = p.camOn; p.camOn = !!(d && d.on); atualizarUI();
+      /* a outra pessoa passou para vídeo: liga o alto-falante para ver e ouvir sem o celular no ouvido */
+      if (p.camOn && antes === false && NV) NV.altoFalante({ ligar: true }).catch(() => { });
     } else if (s.t === "ice" && p) {
       if (p.pc.remoteDescription) await p.pc.addIceCandidate(d).catch(() => { }); else p.fila.push(d);
     }
@@ -349,7 +370,7 @@ return true}}registerProcessor("portao",Portao);`;
       <div class="cs-ch-conv" id="ch-conv" hidden></div>
       <div class="cs-ch-ctl">
         <button class="cs-ch-bt" data-s="ch-mic" id="ch-mic" aria-label="Desligar microfone">${I.mic}</button>
-        <button class="cs-ch-bt ${CH.cam ? "" : "off"}" data-s="ch-cam" id="ch-cam" aria-label="${CH.cam ? "Desligar câmera" : "Ligar câmera"}">${CH.cam ? I.video : I.videoOff}</button>
+        <button class="cs-ch-bt cs-ch-troca" data-s="ch-cam" id="ch-cam" aria-label="${CH.cam ? "Mudar para voz" : "Mudar para vídeo"}">${CH.cam ? I.fone : I.video}</button>
         <button class="cs-ch-bt" data-s="ch-virar" id="ch-virar" aria-label="Trocar câmera" ${CH.cam ? "" : "hidden"}>${I.virar}</button>
         <button class="cs-ch-bt" data-s="ch-convidar" id="ch-convidar" aria-label="Chamar mais alguém">${I.addUser}</button>
         <button class="cs-ch-bt fim" data-s="ch-sair" aria-label="Encerrar chamada">${I.desligar}</button></div>`;
@@ -416,7 +437,9 @@ return true}}registerProcessor("portao",Portao);`;
     CH.cam = on; CH.tipo = on ? "video" : "voz";
     for (const uid of CH.pcs.keys()) sinal(uid, "cam", { on });
     if (!CH.el) return;
-    const b = CH.el.querySelector("#ch-cam"); if (b) { b.innerHTML = on ? I.video : I.videoOff; b.classList.toggle("off", !on); b.setAttribute("aria-label", on ? "Desligar câmera" : "Ligar câmera"); }
+    /* o botão mostra para onde dá para mudar: na voz, o vídeo; no vídeo, a voz */
+    const b = CH.el.querySelector("#ch-cam"); if (b) { b.innerHTML = on ? I.fone : I.video; b.setAttribute("aria-label", on ? "Mudar para voz" : "Mudar para vídeo"); }
+    toast(on ? "Chamada de vídeo" : "Chamada de voz");
     const vr = CH.el.querySelector("#ch-virar"); if (vr) vr.hidden = !on;
     const v = CH.el.querySelector("#ch-eu"); if (v) { v.srcObject = null; v.muted = true; v.volume = 0; v.srcObject = soVideo(CH.local); v.hidden = !on; v.style.visibility = ""; }
     atualizarUI();
@@ -518,9 +541,10 @@ return true}}registerProcessor("portao",Portao);`;
       <div class="cs-ch-ctl"><div class="cs-ch-op"><button class="cs-ch-bt fim" data-s="ch-recusar" aria-label="Recusar">${I.desligar}</button><small>Recusar</small></div>
       <div class="cs-ch-op"><button class="cs-ch-bt ok" data-s="ch-atender" aria-label="Atender">${vid ? I.video : I.fone}</button><small>Atender</small></div></div>`;
     document.body.appendChild(el); Object.assign(EN, { el, id: c.id, d: c });
+    /* urgente de quem pode: atende sozinho em instantes, sem ninguém tocar em nada */
+    if (auto) { setTimeout(() => { if (EN.id === c.id && !CH.id) atender(c.id, c, true); }, 400); return; }
     tocar();
     EN.timer = setTimeout(fecharEntrada, 45000);
-    if (auto) setTimeout(() => { if (EN.id === c.id && !CH.id) atender(c.id, c, true); }, 1500);
   }
   function tocar() {
     try {
