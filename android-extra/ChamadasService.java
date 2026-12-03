@@ -46,7 +46,6 @@ public class ChamadasService extends Service {
     static final String PROJETO = "chatmil-56408";
 
     private ListenerRegistration reg, regChats, regSeg;
-    private boolean primeiraSeg = true;
     private String uidOuvindo;
     private final Set<String> tocando = new HashSet<>();
     private final Set<String> jaTratadas = new HashSet<>();
@@ -173,21 +172,7 @@ public class ChamadasService extends Service {
         });
     }
 
-    /* quem começou a seguir */
-    private void ouvirSeguidores(final String uid) {
-        if (regSeg != null) { try { regSeg.remove(); } catch (Exception e) { } }
-        primeiraSeg = true;
-        regSeg = FirebaseFirestore.getInstance(app(this)).collection("users").document(uid).collection("seguidores").addSnapshotListener((snap, erro) -> {
-            if (erro != null || snap == null) return;
-            boolean primeira = primeiraSeg; primeiraSeg = false;
-            if (primeira || MainActivity.visivel) return;
-            for (DocumentChange ch : snap.getDocumentChanges()) {
-                if (ch.getType() != DocumentChange.Type.ADDED || ch.getDocument().getMetadata().hasPendingWrites()) continue;
-                final String quem = ch.getDocument().getId();
-                nomeDe(quem, nome -> avisar("s" + quem, nome, "Começou a seguir você", abrirAviso("perfil", quem), NotificationCompat.CATEGORY_SOCIAL));
-            }
-        });
-    }
+    /* notificações só de mensagens e de chamadas (seguidores, curtidas etc. ficam só dentro do app) */
 
     @Override
     public void onCreate() {
@@ -200,6 +185,8 @@ public class ChamadasService extends Service {
             .setColor(0xFFB026FF)
             .setContentTitle("Conectado")
             .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
+            .setShowWhen(false)
             .setOngoing(true)
             .setContentIntent(pi)
             .build();
