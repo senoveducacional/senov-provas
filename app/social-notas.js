@@ -24,11 +24,16 @@
     env: ic('<path d="M4 12 20 4l-6 16-3-7z"/>'),
     busca: ic('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
     lixo: ic('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
-    copiar: ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')
+    copiar: ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),
+    mic: ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+    texto: ic('<path d="M4 6h16M4 12h16M4 18h10"/>'),
+    play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>',
+    pausa: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>'
   };
+  const mmss = s => { s = Math.max(0, Math.round(+s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
   const lerLS = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   const gravarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
-  const NT = { lista: null, un: null, filtro: "todas", busca: "", buscando: false, cat: "trabalho", pri: 2, anexo: null, enviando: false, prog: 0 };
+  const NT = { gr: null, tocando: null, au: null, tr: {}, lista: null, un: null, filtro: "todas", busca: "", buscando: false, cat: "trabalho", pri: 2, anexo: null, enviando: false, prog: 0 };
   const URL_RE = /\bhttps?:\/\/[^\s<>"']+/i;
 
   X.aoTrocarUsuario.push(u => {
@@ -75,7 +80,14 @@
     if (txt) corpo += `<div class="cs-nt-tx">${A.textoComLinks ? A.textoComLinks(txt) : esc(txt)}</div>`;
     if (n.link && window.CS_LINK) corpo += CS_LINK.card(n.link);
     else if (link) { corpo += `<button class="cs-nt-link" data-s="notas-link" data-v="${esc(link[0])}">${I.link}<span><b>${esc(dominio(link[0]))}</b><small>${esc(link[0].slice(0, 80))}</small></span></button>`; completarLink(n); }
-    if (n.thumb) corpo += `<button class="cs-nt-foto" data-s="notas-arq" data-id="${esc(n.id)}"><img src="${esc(n.thumb)}" alt="" loading="lazy"></button>`;
+    const audio = n.arq && /^audio\//.test(n.arq.tipo || "");
+    if (audio) {
+      const tocando = NT.tocando === n.id, tr = NT.tr[n.id];
+      corpo += `<div class="cs-nt-aud"><button type="button" class="cs-nt-play" data-s="nt-tocar" data-id="${esc(n.id)}" aria-label="${tocando ? "Pausar" : "Ouvir"}">${tocando ? I.pausa : I.play}</button>
+        <span class="cs-nt-onda ${tocando ? "on" : ""}" aria-hidden="true">${"<i></i>".repeat(18)}</span><small>${mmss(n.dur)}</small>
+        ${n.transc ? "" : `<button type="button" class="cs-nt-trbt" data-s="nt-transc" data-id="${esc(n.id)}" aria-label="Transcrever" ${tr ? "disabled" : ""}>${tr ? `<span class="spin"></span>` : I.texto}</button>`}</div>
+        ${tr ? `<small class="cs-nt-trst">${esc(tr)}</small>` : ""}${n.transc ? `<p class="cs-nt-trx">${esc(n.transc)}</p>` : ""}`;
+    } else if (n.thumb) corpo += `<button class="cs-nt-foto" data-s="notas-arq" data-id="${esc(n.id)}"><img src="${esc(n.thumb)}" alt="" loading="lazy"></button>`;
     else if (n.arq) corpo += `<button class="cs-nt-arq" data-s="notas-arq" data-id="${esc(n.id)}">${I.clip}<span><b>${esc(n.arq.nome)}</b><small>${tam(n.arq.tamanho || 0)}</small></span></button>`;
     return `<article class="cs-nt ${n.feito ? "feito" : ""}" style="--c:${c[2]}">
       <button class="cs-nt-ok ${n.feito ? "on" : ""}" data-s="notas-feito" data-id="${esc(n.id)}" aria-label="${n.feito ? "Marcar como pendente" : "Marcar como feito"}">${I.check}</button>
@@ -100,17 +112,41 @@
           ${PRIS.map(p => `<button type="button" class="cs-nt-chip pri" data-s="notas-pri" data-v="${p[0]}" aria-pressed="${NT.pri === p[0]}" style="--c:${p[2]}">${I.flag}${p[1]}</button>`).join("")}
         </div>
         ${a ? `<div class="cs-nt-anx">${a.url ? `<img src="${a.url}" alt="">` : I.clip}<span>${esc(a.nome)}${NT.enviando ? ` · ${Math.round(NT.prog * 100)}%` : ""}</span><button type="button" data-s="notas-anx-tirar" aria-label="Tirar anexo">${K.x}</button></div>` : ""}
-        <div class="cs-nt-linha">
+        ${NT.gr ? `<div class="cs-nt-linha cs-nt-grav"><button type="button" class="cs-ico-bt" data-s="nt-grav-x" aria-label="Apagar gravação">${I.lixo}</button>
+          <i class="cs-nt-dot"></i><b id="nt-grav-t">${mmss((Date.now() - NT.gr.ini) / 1000)}</b><span style="flex:1"></span>
+          <button type="button" class="btn primary cs-env" data-s="nt-grav-ok" aria-label="Guardar áudio">${I.check}</button></div>` : `<div class="cs-nt-linha">
           <button type="button" class="cs-ico-bt cs-nt-tag ${NT.opcoes ? "on" : ""}" data-s="notas-opcoes" style="--c:${cat(NT.cat)[2]}" aria-label="Categoria e prioridade" aria-expanded="${!!NT.opcoes}"><i></i>${NT.pri === 1 ? I.flag : ""}</button>
           <button type="button" class="cs-ico-bt" data-s="notas-anexar" aria-label="Anexar foto ou arquivo">${I.clip}</button>
           <textarea id="nt-tx" class="in" rows="1" maxlength="5000" placeholder="Escreva uma anotação" aria-label="Nova anotação">${esc(NT.rascunho || "")}</textarea>
+          <button type="button" class="cs-ico-bt" data-s="nt-gravar" aria-label="Gravar áudio" ${NT.enviando ? "disabled" : ""}>${I.mic}</button>
           <button class="btn primary cs-env" aria-label="Guardar" ${NT.enviando ? "disabled" : ""}>${I.env}</button>
-        </div></form>`;
+        </div>`}</form>`;
   };
+
+  function pararAudioNota() {
+    if (NT.au) { try { NT.au.au.pause(); } catch (e) { } URL.revokeObjectURL(NT.au.url); }
+    NT.au = null; NT.tocando = null;
+  }
+  function gravarFim(salvar) {
+    const g = NT.gr; if (!g) return;
+    NT.gr = null; clearInterval(g.timer);
+    const dur = Math.round((Date.now() - g.ini) / 1000);
+    g.rec.onstop = () => {
+      g.st.getTracks().forEach(t => t.stop());
+      if (!salvar || dur < 1 || !g.partes.length) { pintar(); return; }
+      const blob = new Blob(g.partes, { type: g.mime }), d = new Date();
+      const ext = /mp4/.test(g.mime) ? "m4a" : /ogg/.test(g.mime) ? "ogg" : "webm";
+      const nome = `Áudio ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.${ext}`.replace(/[\/:]/g, "-");
+      NT.anexo = { file: new File([blob], nome, { type: g.mime }), nome, audio: true, dur, foto: false, url: null, thumb: null };
+      pintar(); guardar();
+    };
+    try { g.rec.stop(); } catch (e) { g.st.getTracks().forEach(t => t.stop()); pintar(); }
+  }
+  X.aoTrocarUsuario.push(() => { if (NT.gr) gravarFim(false); pararAudioNota(); });
 
   /* ---------- guardar ---------- */
   async function guardar() {
-    const tx = ($("#nt-tx") || {}).value || "", a = NT.anexo, t = tx.trim();
+    const ta = $("#nt-tx"), tx = (ta ? ta.value : NT.rascunho) || "", a = NT.anexo, t = tx.trim();
     if (!t && !a) return toast("Escreva algo ou anexe um arquivo.");
     if (NT.enviando) return;
     NT.enviando = true; NT.prog = 0; pintar();
@@ -124,6 +160,7 @@
         const id = await M.subir(null, blob, { nome, tipo }, f => { NT.prog = f; const s = $(".cs-nt-anx span"); if (s) s.textContent = `${nome} · ${Math.round(f * 100)}%`; }, "notaArqs");
         M.guardar("notaArqs:" + id, blob);
         nota.arq = { id, nome: nome.slice(0, 120), tipo, tamanho: blob.size };
+        if (a.audio) nota.dur = a.dur || 0;
         if (a.foto && a.thumb) nota.thumb = a.thumb;
       }
       if (!a && t && window.CS_LINK) { const lk = await CS_LINK.paraTexto(t, 3500).catch(() => null); if (lk) nota.link = lk; }
@@ -189,6 +226,48 @@
         pintar(); setTimeout(() => { const el = $("#nt-tx"); if (el) el.focus(); }, 30);
       };
       inp.click();
+    },
+    /* áudio: um toque começa, outro guarda (fica salvo na hora); a lixeira descarta */
+    "nt-gravar": async () => {
+      if (NT.gr) return;
+      if (!navigator.mediaDevices || !window.MediaRecorder) return toast("Este aparelho não permite gravar áudio aqui.");
+      const ta = $("#nt-tx"); if (ta) NT.rascunho = ta.value;
+      let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
+      catch (e) { return toast("Permita o uso do microfone para gravar."); }
+      pararAudioNota();
+      const mime = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+      const rec = new MediaRecorder(st, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
+      const g = { rec, st, partes: [], ini: Date.now(), mime: (mime || "audio/webm").split(";")[0] };
+      rec.ondataavailable = e => { if (e.data && e.data.size) g.partes.push(e.data); };
+      rec.start(500); NT.gr = g;
+      try { navigator.vibrate && navigator.vibrate(30); } catch (e) { }
+      g.timer = setInterval(() => { const t = $("#nt-grav-t"); if (t) t.textContent = mmss((Date.now() - g.ini) / 1000); if (Date.now() - g.ini > 15 * 60e3) gravarFim(true); }, 250);
+      pintar();
+    },
+    "nt-grav-ok": () => gravarFim(true),
+    "nt-grav-x": () => gravarFim(false),
+    "nt-tocar": async el => {
+      const n = nota(el.dataset.id); if (!n || !n.arq || !X.midia) return;
+      if (NT.tocando === n.id) { pararAudioNota(); pintar(); return; }
+      pararAudioNota();
+      try {
+        const b = await X.midia.obter(n.arq.id, n.arq.tipo, "notaArqs");
+        const url = URL.createObjectURL(b), au = new Audio(url);
+        NT.au = { au, url }; NT.tocando = n.id; pintar();
+        au.onended = () => { pararAudioNota(); pintar(); };
+        await au.play();
+      } catch (e) { pararAudioNota(); pintar(); toast("Não foi possível tocar o áudio."); }
+    },
+    "nt-transc": async el => {
+      const n = nota(el.dataset.id); if (!n || !n.arq || !X.midia || !X.midia.transcreverBlob || NT.tr[n.id]) return;
+      const marcar = t => { NT.tr[n.id] = t; pintar(); };
+      try {
+        marcar("Transcrevendo…");
+        const b = await X.midia.obter(n.arq.id, n.arq.tipo, "notaArqs");
+        const texto = await X.midia.transcreverBlob(b, n.arq.tipo, marcar);
+        delete NT.tr[n.id];
+        if (texto) await atualizar(n.id, { transc: texto.slice(0, 5000) }); else pintar();
+      } catch (e) { console.warn(e); delete NT.tr[n.id]; pintar(); toast("Não foi possível transcrever agora. Verifique a internet e tente de novo."); }
     },
     "notas-anx-tirar": () => { if (NT.anexo && NT.anexo.url) URL.revokeObjectURL(NT.anexo.url); NT.anexo = null; pintar(); },
     "notas-menu": el => {
@@ -264,6 +343,21 @@
 .cs-nt-anx{display:flex;align-items:center;gap:8px;background:var(--surface-2);border-radius:12px;padding:6px 8px;font-size:.85rem}
 .cs-nt-anx img{width:40px;height:40px;object-fit:cover;border-radius:8px}.cs-nt-anx>svg{width:20px;height:20px}.cs-nt-anx span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cs-nt-anx button{border:0;background:none;color:var(--muted);width:30px;height:30px;display:grid;place-items:center}.cs-nt-anx button svg{width:16px;height:16px}
+.cs-nt-aud{display:flex;align-items:center;gap:10px;background:var(--surface-2);border-radius:14px;padding:7px 10px 7px 7px}
+.cs-nt-play{width:38px;height:38px;border-radius:50%;border:0;background:var(--c);color:#fff;display:grid;place-items:center;flex:none;cursor:pointer}.cs-nt-play svg{width:18px;height:18px}
+.cs-nt-onda{flex:1;display:flex;align-items:center;gap:2px;height:22px;min-width:0;overflow:hidden}
+.cs-nt-onda i{flex:1;max-width:4px;border-radius:2px;background:color-mix(in srgb,var(--c) 55%,transparent);height:40%}
+.cs-nt-onda i:nth-child(3n){height:75%}.cs-nt-onda i:nth-child(4n+1){height:55%}.cs-nt-onda i:nth-child(5n){height:90%}
+.cs-nt-onda.on i{animation:ntOnda .9s ease-in-out infinite alternate}.cs-nt-onda.on i:nth-child(2n){animation-delay:-.45s}
+@keyframes ntOnda{to{transform:scaleY(.4)}}
+.cs-nt-aud small{color:var(--muted);font-variant-numeric:tabular-nums}
+.cs-nt-trbt{width:34px;height:34px;border-radius:50%;border:0;background:transparent;color:var(--c);display:grid;place-items:center;flex:none;cursor:pointer}.cs-nt-trbt svg{width:20px;height:20px}
+.cs-nt-trbt .spin{width:16px;height:16px;border-width:2px}
+.cs-nt-trst{color:var(--muted)}
+.cs-nt-trx{margin:0;font-size:.92rem;line-height:1.42;white-space:pre-wrap;color:var(--ink);border-left:3px solid color-mix(in srgb,var(--c) 45%,transparent);padding-left:9px}
+.cs-nt-grav{align-items:center}.cs-nt-grav b{font-variant-numeric:tabular-nums;font-size:1.05rem}
+.cs-nt-dot{width:11px;height:11px;border-radius:50%;background:#E5484D;animation:ntPisca 1s infinite;margin-left:4px}
+@keyframes ntPisca{50%{opacity:.25}}
 body.cs-com-compor .cs-nt-lista{padding-bottom:calc(130px + var(--sab,0px))}`;
   document.head.appendChild(css);
 })();
