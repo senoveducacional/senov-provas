@@ -14,6 +14,7 @@
   const $ = s => document.querySelector(s);
   const I = {
     voce: ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
+    aovivo: ic('<circle cx="12" cy="12" r="2.4"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.4 5.4a9.3 9.3 0 0 0 0 13.2M18.6 5.4a9.3 9.3 0 0 1 0 13.2"/>'),
     globo: ic('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3z"/>'),
     amigos: ic('<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c1.2-3.4 3.6-5 6.5-5s5.3 1.6 6.5 5"/><circle cx="17" cy="9" r="2.8"/><path d="M16.5 14.2c2.4.2 4.2 1.8 5 4.6"/>'),
     coracao: ic('<path d="M12 20s-7.5-4.6-9.3-9.2A5 5 0 0 1 12 6a5 5 0 0 1 9.3 4.8C19.5 15.4 12 20 12 20z"/>'),
@@ -500,12 +501,12 @@
     "xf-criar": () => window.abrirSheet(`<div class="sheet-h"><h2>Criar</h2></div><div class="cs-menu">
       <button data-s="xf-criar-xf">${K.xflesh}<span><b>MyFlash</b></span></button>
       <button data-s="xf-criar-fl">${I.camera}<span><b>Flash</b></span></button>
-      <button data-s="xf-criar-live"><span class="xf-live-ic"><i></i></span><span><b>Ao vivo</b></span></button></div>`),
+      <button data-s="xf-criar-live">${I.aovivo}<span><b>Ao vivo</b></span></button></div>`),
     "xf-criar-live": () => { window.fecharSheet(); const a = X.acoes["lv-iniciar"]; if (a) a(); },
     "xf-ver-lives": () => {
       const l = (X.aoVivo && X.aoVivo.ativos ? X.aoVivo.ativos() : []);
       if (l.length === 1) { const a = X.acoes["lv-assistir"]; if (a) a({ dataset: { id: l[0].id } }); return; }
-      window.abrirSheet(`<div class="sheet-h"><h2><span class="xf-live-ic"><i></i></span></h2></div><div class="xf-lives-lista">${document.getElementById("xf-lives") ? document.getElementById("xf-lives").innerHTML : ""}</div>`);
+      window.abrirSheet(`<div class="sheet-h"><h2>Ao vivo</h2></div><div class="xf-lives-lista">${document.getElementById("xf-lives") ? document.getElementById("xf-lives").innerHTML : ""}</div>`);
     },
     "xf-criar-xf": () => { window.fecharSheet(); if (X.criarXFlesh) X.criarXFlesh(); },
     "xf-criar-fl": () => { window.fecharSheet(); if (X.criarFlash) X.criarFlash(); },
