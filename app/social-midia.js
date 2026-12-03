@@ -1164,6 +1164,35 @@
     } catch (e) { console.warn(e); delete TRANSC[id]; A.pintarMsgs(); toast("Não foi possível transcrever agora. Verifique a internet e tente de novo."); }
   }
 
+  /* transcrever qualquer áudio (anotações etc.): Gemini se houver chave; senão, no próprio aparelho
+     (pede permissão uma vez para baixar o reconhecimento de voz). onMsg recebe o andamento. */
+  let asrResp = null;
+  function pedirBaixarAsr() {
+    return new Promise(res => {
+      asrResp = res;
+      window.abrirSheet(`<div class="sheet-h"><h2>Transcrever áudios</h2></div>
+        <p class="cs-just">Baixa uma vez o reconhecimento de voz (cerca de <b>80 MB</b>). Prefira o Wi-Fi.</p>
+        <button class="btn primary cs-grande" data-s="au-asr-sim">${I.texto} Baixar e transcrever</button><button class="btn ghost" data-s="au-asr-nao">Agora não</button>`);
+    });
+  }
+  X.acoes["au-asr-sim"] = () => { gravarLS("cs.asr.ok", true); window.fecharSheet(); const r = asrResp; asrResp = null; if (r) r(true); };
+  X.acoes["au-asr-nao"] = () => { window.fecharSheet(); const r = asrResp; asrResp = null; if (r) r(false); };
+  async function transcreverBlob(blob, tipo, onMsg) {
+    const msg = t => { try { onMsg && onMsg(t); } catch (e) { } };
+    msg("Transcrevendo…");
+    const nuvem = await transcreverGemini(blob, tipo).catch(() => null);
+    if (nuvem) return nuvem;
+    if (!lerLS("cs.asr.ok", false) && !(await pedirBaixarAsr())) return null;
+    const prog = {};
+    const asr = await carregarAsr(p => {
+      if (p && p.status === "progress" && p.total) { prog[p.file] = [p.loaded, p.total]; const v = Object.values(prog), l = v.reduce((s2, x) => s2 + x[0], 0), t = v.reduce((s2, x) => s2 + x[1], 0); msg(`Baixando… ${Math.round(100 * l / Math.max(1, t))}%`); }
+    });
+    msg("Transcrevendo…");
+    const pcm = await pcm16k(blob);
+    const r = await asr(pcm, { language: "portuguese", task: "transcribe", chunk_length_s: 30, stride_length_s: 5, num_beams: 1, no_repeat_ngram_size: 3, condition_on_prev_tokens: false });
+    return String((r && r.text) || "").trim() || "(sem fala reconhecida)";
+  }
+
   /* ================= Visualização única ================= */
   function htmlUnica(m, o) {
     const u = m.unica, rot = { foto: "Foto", texto: "Mensagem", audio: "Áudio" }[u.tipo] || "Mensagem";
@@ -1320,7 +1349,7 @@
     if (extra.thumb && extra.thumb.length > 95000) delete extra.thumb;
     return { blob, nome, tipo, g, extra };
   }
-  X.midia = { paraCache: (b, n) => FSP ? paraCache(b, n) : Promise.reject(new Error("sem arquivos")), prepararArquivo, abrirArquivo, genero, ROTULO, COR, enviarArquivo, NAT, subir, obter, apagarArquivo, comprimirImg, carregarImg, miniVideo, recodificar, escolher, barraEnvio, urlDe, guardar, mmss, tamanho, ajudaTV, I };
+  X.midia = { transcreverBlob, paraCache: (b, n) => FSP ? paraCache(b, n) : Promise.reject(new Error("sem arquivos")), prepararArquivo, abrirArquivo, genero, ROTULO, COR, enviarArquivo, NAT, subir, obter, apagarArquivo, comprimirImg, carregarImg, miniVideo, recodificar, escolher, barraEnvio, urlDe, guardar, mmss, tamanho, ajudaTV, I };
 
   /* ================= Estilos ================= */
   const css = document.createElement("style");
