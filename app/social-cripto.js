@@ -3,7 +3,9 @@
    - Cada mensagem é cifrada com uma chave nova (AES-256-GCM); essa chave vai "embrulhada" para cada participante
      com uma chave de par (ECDH + HKDF-SHA-256 → AES-256-GCM). O servidor só guarda texto embaralhado.
    - Arquivos, fotos, áudios e visualização única são cifrados antes de subir (AES-256-GCM, chave própria por arquivo).
-   - Recuperação: a chave secreta é guardada no servidor trancada por um PIN (PBKDF2-SHA-256, 600 mil rodadas).
+   - Recuperação automática: as chaves da pessoa ficam guardadas em users/{uid}/privado/e2eAuto (só ela lê, pelas regras),
+     assim as conversas abrem em qualquer aparelho e depois de sair e entrar de novo. Chaves antigas continuam guardadas
+     (chaveiro), para as mensagens antigas também abrirem. O PIN antigo (privado/e2e) ainda é aceito para quem já tinha.
    Depende de social.js (window.SOCIAL). */
 (function () {
   "use strict";
@@ -43,18 +45,19 @@
   }
 
   /* ---------- estado ---------- */
-  const E = { uid: null, priv: null, raw: null, fp: null, estado: "off", jwk: null, pares: new Map(), pubs: new Map(), arqs: new Map(), dec: new Map(), prev: new Map(), fila: new Set() };
+  const E = { uid: null, priv: null, raw: null, fp: null, estado: "off", jwk: null, velhas: [], pares: new Map(), pubs: new Map(), arqs: new Map(), dec: new Map(), prev: new Map(), fila: new Set() };
   let A = null, fb = null, D = null;
   const pronto = () => !!(E.priv && E.raw);
   function pintar() { try { A && A.pintar(); } catch (e) { } }
   function reabrir() { try { if (A && A.reabrirMsgs && E.priv) A.reabrirMsgs(); else pintar(); } catch (e) { pintar(); } }
 
-  async function chavePar(rawOutro) {
-    const k = b64(rawOutro);
+  async function chavePar(rawOutro, priv, tag) {
+    priv = priv || E.priv;
+    const k = (tag || "") + b64(rawOutro);
     if (E.pares.has(k)) return E.pares.get(k);
     const p = (async () => {
       const pub = await S.importKey("raw", rawOutro, ALG, false, []);
-      const bits = await S.deriveBits({ name: "ECDH", public: pub }, E.priv, 256);
+      const bits = await S.deriveBits({ name: "ECDH", public: pub }, priv, 256);
       const hk = await S.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
       return S.deriveKey({ name: "HKDF", hash: "SHA-256", salt: SAL_PAR, info: te.encode("par") }, hk, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     })();
@@ -72,38 +75,81 @@
     return v;
   }
 
+  /* ---------- cópia automática das chaves (chaveiro) ---------- */
+  const docAuto = () => D("users", E.uid, "privado", "e2eAuto");
+  /* null = não existe; undefined = não deu para ler agora (sem internet) */
+  async function lerAuto() { try { const s = await (fb.getDocFromServer || fb.getDoc)(docAuto()); return s.exists() ? s.data() : null; } catch (e) { return undefined; } }
+  async function importar(jwk) { const priv = await S.importKey("jwk", jwk, ALG, false, ["deriveBits"]), raw = rawDeJwk(jwk); return { priv, raw, fp: await impressao(raw), jwk }; }
+  /* guarda a chave atual na frente e mantém as antigas (até 12) */
+  async function guardarAuto(jwk, fp, auto) {
+    if (auto === undefined) auto = await lerAuto();
+    if (auto === undefined) throw { msg: "Sem internet." };
+    const lista = ((auto && auto.chaves) || []).filter(c => c && c.fp !== fp);
+    lista.unshift({ fp, jwk: JSON.stringify(jwk) });
+    await fb.setDoc(docAuto(), { v: 2, fp, chaves: lista.slice(0, 12), em: A.TS() });
+  }
+  async function carregarVelhas(auto) {
+    E.velhas = [];
+    for (const c of ((auto && auto.chaves) || [])) {
+      if (!c || c.fp === E.fp) continue;
+      try { const k = await importar(JSON.parse(c.jwk)); E.velhas.push(k); } catch (e) { }
+    }
+  }
+  async function usar(k, auto) {
+    Object.assign(E, { priv: k.priv, raw: k.raw, fp: k.fp, jwk: k.jwk || null });
+    E.pares.clear(); E.dec.clear(); E.prev.clear();
+    await idbSet(E.uid, { priv: k.priv, raw: k.raw, fp: k.fp, jwk: k.jwk || null });
+    await carregarVelhas(auto);
+    E.estado = "pronto";
+  }
+
   /* ---------- início: carrega, restaura ou cria as chaves ---------- */
   async function iniciar() {
     const u = A.SO.user; if (!u) return;
     if (E.uid === u.uid && E.estado !== "off") return;
-    Object.assign(E, { uid: u.uid, priv: null, raw: null, fp: null, jwk: null, estado: "carregando" });
+    Object.assign(E, { uid: u.uid, priv: null, raw: null, fp: null, jwk: null, velhas: [], estado: "carregando" });
     E.pares.clear(); E.dec.clear(); E.prev.clear();
     try {
-      const local = await idbGet(u.uid);
+      const local = await idbGet(u.uid).catch(() => null);
       const pub = (A.SO.eu && A.SO.eu.e2e) || null;
-      const bk = await fb.getDoc(D("users", u.uid, "privado", "e2e")).then(s => s.exists() ? s.data() : null).catch(() => null);
+      const auto = await lerAuto();
+      if (auto === undefined && !(local && local.priv && pub && pub.fp === local.fp)) throw { code: "offline" };
+      const naNuvem = fp => ((auto && auto.chaves) || []).find(c => c && c.fp === fp);
+      const jwkLocal = local && (local.jwk || local.jwkPendente);
       if (local && local.priv && (!pub || pub.fp === local.fp)) {
-        Object.assign(E, { priv: local.priv, raw: local.raw, fp: local.fp, jwk: local.jwkPendente || null });
+        /* este aparelho já tem a chave certa */
+        Object.assign(E, { priv: local.priv, raw: local.raw, fp: local.fp, jwk: jwkLocal || null });
         if (!pub) await publicar();
-        E.estado = bk && bk.fp === E.fp ? "pronto" : "semPin";
-      } else if (bk && pub && bk.fp === pub.fp) {
-        E.estado = "precisaPin";
+        if (jwkLocal && auto !== undefined && !naNuvem(local.fp)) await guardarAuto(jwkLocal, local.fp, auto).catch(() => { });
+        await carregarVelhas(auto);
+        E.estado = "pronto";
+      } else if (pub && naNuvem(pub.fp)) {
+        /* outro aparelho, ou entrou de novo: abre com a cópia guardada, sem pedir nada */
+        const k = await importar(JSON.parse(naNuvem(pub.fp).jwk));
+        if (jwkLocal && local.fp && !naNuvem(local.fp)) await guardarAuto(jwkLocal, local.fp, auto).catch(() => { });
+        await usar(k, await lerAuto());
       } else {
-        await novasChaves();
+        const bk = await fb.getDoc(D("users", u.uid, "privado", "e2e")).then(s => s.exists() ? s.data() : null).catch(() => null);
+        if (bk && pub && bk.fp === pub.fp) E.estado = "precisaPin";
+        else {
+          /* guarda a chave antiga deste aparelho antes de criar outra, para não perder as mensagens antigas */
+          if (jwkLocal && local.fp && !naNuvem(local.fp)) await guardarAuto(jwkLocal, local.fp, auto).catch(() => { });
+          await novasChaves();
+        }
       }
-    } catch (e) { console.warn("e2e", e); E.estado = "erro"; }
+    } catch (e) {
+      console.warn("e2e", e); E.estado = "erro";
+      /* tenta de novo em alguns segundos (ex.: abriu sem internet) */
+      const uid = u.uid; setTimeout(() => { if (E.uid === uid && E.estado === "erro") { E.estado = "off"; iniciar(); } }, 15000);
+    }
     reabrir();
   }
   async function novasChaves() {
     const kp = await S.generateKey(ALG, true, ["deriveBits"]);
     const jwk = await S.exportKey("jwk", kp.privateKey);
-    const raw = new Uint8Array(await S.exportKey("raw", kp.publicKey));
-    const priv = await S.importKey("jwk", jwk, ALG, false, ["deriveBits"]);
-    const fp = await impressao(raw);
-    Object.assign(E, { priv, raw, fp, jwk, estado: "semPin" });
-    E.pares.clear();
-    /* até criar o PIN, a cópia exportável fica só neste aparelho para poder ser guardada depois */
-    await idbSet(E.uid, { priv, raw, fp, jwkPendente: jwk });
+    const k = await importar(jwk);
+    await guardarAuto(jwk, k.fp);
+    await usar(k, await lerAuto());
     await publicar();
   }
   async function publicar() {
@@ -111,12 +157,11 @@
     if (A.SO.eu) A.SO.eu.e2e = { pk: b64(E.raw), fp: E.fp, v: 1 };
   }
   async function criarPin(pin) {
-    if (!E.jwk) throw { msg: "Para trocar o PIN, use “Trocar PIN”." };
+    const jwk = E.jwk; if (!jwk) throw { msg: "Para trocar o PIN, use “Trocar PIN”." };
     const sal = aleatorio(16), k = await chavePin(pin, sal, ITER);
-    const c = await cifrar(k, te.encode(JSON.stringify(E.jwk)));
+    const c = await cifrar(k, te.encode(JSON.stringify(jwk)));
     await fb.setDoc(D("users", E.uid, "privado", "e2e"), { v: 1, sal: b64(sal), it: ITER, c: b64(c), fp: E.fp, em: A.TS() });
-    E.jwk = null; await idbSet(E.uid, { priv: E.priv, raw: E.raw, fp: E.fp });
-    E.estado = "pronto"; pintar();
+    pintar();
   }
   async function abrirBackup(pin) {
     const s = await fb.getDoc(D("users", E.uid, "privado", "e2e")); if (!s.exists()) throw { msg: "Não há cópia guardada." };
@@ -128,17 +173,17 @@
   }
   async function restaurar(pin) {
     const jwk = await abrirBackup(pin);
-    const priv = await S.importKey("jwk", jwk, ALG, false, ["deriveBits"]), raw = rawDeJwk(jwk), fp = await impressao(raw);
-    Object.assign(E, { priv, raw, fp, jwk: null, estado: "pronto" }); E.pares.clear(); E.dec.clear(); E.prev.clear();
-    await idbSet(E.uid, { priv, raw, fp });
-    const pub = A.SO.eu && A.SO.eu.e2e; if (!pub || pub.fp !== fp) await publicar();
+    const k = await importar(jwk);
+    await guardarAuto(jwk, k.fp);
+    await usar(k, await lerAuto());
+    const pub = A.SO.eu && A.SO.eu.e2e; if (!pub || pub.fp !== k.fp) await publicar();
     reabrir();
   }
   async function trocarPin(antigo, novo) {
     E.jwk = await abrirBackup(antigo);
     await criarPin(novo);
   }
-  async function esqueciPin() { E.dec.clear(); E.prev.clear(); await novasChaves(); reabrir(); }
+  async function esqueciPin() { await novasChaves(); reabrir(); }
 
   /* ---------- mensagens ---------- */
   /* registra as chaves dos arquivos que estão dentro de uma mensagem (já aberta) */
@@ -163,7 +208,14 @@
   async function abrirObj(o) {
     if (!pronto()) throw { code: "sem-chave" };
     const w = o.k && o.k[E.uid]; if (!w) throw { code: "nao-e-para-mim" };
-    const ck = await decifrar(await chavePar(ub64(o.spk)), ub64(w));
+    const spk = ub64(o.spk), wu = ub64(w);
+    let ck = null;
+    try { ck = await decifrar(await chavePar(spk), wu); }
+    catch (e) {
+      /* mensagem antiga: tenta as chaves anteriores guardadas no chaveiro */
+      for (const v of E.velhas) { try { ck = await decifrar(await chavePar(spk, v.priv, v.fp + ":"), wu); break; } catch (e2) { } }
+      if (!ck) throw e;
+    }
     return JSON.parse(td.decode(await decifrar(await aes(ck), ub64(o.c))));
   }
   /* devolve a lista com as mensagens já abertas; abre as novas em segundo plano e avisa quando terminar */
@@ -228,11 +280,10 @@
     const X = window.SOCIAL.ext; A = window.SOCIAL._; fb = A.fb; D = A.D;
     const { esc, toast, K, ic } = A, $ = s => document.querySelector(s);
     const cad = ic('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>');
-    X.aoTrocarUsuario.push(u => { if (dbP) { dbP.then(d => d.close(), () => { }); dbP = null; } Object.assign(E, { uid: null, priv: null, raw: null, fp: null, jwk: null, estado: "off" }); E.pares.clear(); E.dec.clear(); E.prev.clear(); E.pubs.clear(); E.arqs.clear(); });
+    X.aoTrocarUsuario.push(u => { if (dbP) { dbP.then(d => d.close(), () => { }); dbP = null; } Object.assign(E, { uid: null, priv: null, raw: null, fp: null, jwk: null, velhas: [], estado: "off" }); E.pares.clear(); E.dec.clear(); E.prev.clear(); E.pubs.clear(); E.arqs.clear(); });
     X.depois.push(() => { if (A.SO.user && A.SO.eu && E.estado === "off") iniciar(); });
     X.avisos.push(() => {
       if (E.estado === "precisaPin") return `<div class="aviso cs-e2e-av">${cad}<span>Digite seu PIN para abrir as mensagens protegidas.</span><button class="btn sm primary" data-s="e2e-pin">PIN</button></div>`;
-      if (E.estado === "semPin") return `<div class="aviso cs-e2e-av">${cad}<span>Crie seu PIN.</span><button class="btn sm primary" data-s="e2e-pin">Criar</button></div>`;
       return "";
     });
     const campoPin = (id, ph) => `<input class="in cs-pin" id="${id}" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="${ph}" aria-label="${ph}">`;
@@ -248,8 +299,8 @@
       } else sheetInfo();
     }
     function sheetInfo() {
-      window.abrirSheet(`<div class="sheet-h"><h2>${cad} Criptografia</h2></div>
-        <div class="cs-menu card flat"><button data-s="e2e-trocar">${K.chave || cad}<span><b>Trocar PIN</b></span></button></div>
+      window.abrirSheet(`<div class="sheet-h"><h2>${cad} Mensagens protegidas</h2></div>
+        <p class="small">Suas conversas protegidas abrem em qualquer celular em que você entrar com a sua conta, e continuam lá se você sair e entrar de novo.</p>
         <p class="small muted">Sua chave: ${esc((E.fp || "").replace(/(.{4})/g, "$1 ").trim())}</p>`);
     }
     function sheetTrocar() {
