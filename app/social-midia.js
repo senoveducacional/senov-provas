@@ -320,7 +320,9 @@
   function barraEnvio(nome) {
     const el = document.createElement("div"); el.className = "cs-up"; el.setAttribute("role", "status");
     el.innerHTML = `<span>Enviando ${esc(nome)}…</span><i style="width:0%"></i>`; document.body.appendChild(el);
-    return f => { if (f == null) el.remove(); else el.querySelector("i").style.width = Math.round(f * 100) + "%"; };
+    const fn = f => { if (f == null) el.remove(); else el.querySelector("i").style.width = Math.round(f * 100) + "%"; };
+    fn.texto = t => { const sp = el.querySelector("span"); if (sp) sp.textContent = t; };
+    return fn;
   }
   async function enviarArquivo(chatId, file, mais) {
     let blob = file, nome = (file.name || "arquivo").slice(-120), tipo = file.type || tipoPorNome(nome);
@@ -1386,7 +1388,8 @@
 .cs-mid-dur{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.55);color:#fff;font-size:.78rem;font-weight:700;padding:2px 8px;border-radius:99px}
 .cs-midia .cs-h{position:absolute;right:12px;bottom:10px;background:rgba(0,0,0,.45);color:#fff!important;padding:1px 7px;border-radius:99px;opacity:1}
 .cs-midia{position:relative}
-.cs-up{position:fixed;left:12px;right:12px;bottom:calc(76px + var(--sab,0px));z-index:120;background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 14px 14px;font-weight:700;font-size:.9rem;overflow:hidden}
+.cs-up{position:fixed;left:50%;transform:translateX(-50%);width:min(320px,calc(100% - 24px));box-sizing:border-box;bottom:calc(76px + var(--sab,0px));z-index:120;background:var(--ink);color:var(--bg);border-radius:999px;padding:8px 16px 11px;font-weight:700;font-size:.84rem;overflow:hidden;pointer-events:none;opacity:.94;white-space:nowrap;text-overflow:ellipsis;box-shadow:0 8px 22px rgba(0,0,0,.25)}
+.cs-up+.cs-up{bottom:calc(118px + var(--sab,0px))}
 .cs-up i{position:absolute;left:0;bottom:0;height:4px;background:var(--primary);transition:width .2s}
 .cs-clip-g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .cs-clip-g button{border:0;background:var(--surface-2);border-radius:16px;padding:14px 6px;display:flex;flex-direction:column;align-items:center;gap:8px;font:inherit;font-weight:700;color:var(--ink);cursor:pointer;font-size:.9rem;text-align:center}
