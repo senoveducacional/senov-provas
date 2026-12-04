@@ -18,6 +18,8 @@
     desligar: ic('<path d="M10.7 13.3a16 16 0 0 0 3.4 2.4l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8" transform="rotate(135 12 12)"/>'),
     mic: ic('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
     micOff: ic('<path d="M15 9.3V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5 2.2M5 11a7 7 0 0 0 11.4 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M2 2l20 20"/>'),
+    minimizar: ic('<path d="M6 9l6 6 6-6"/>'),
+    dupla: ic('<rect x="3" y="3" width="18" height="18" rx="4"/><rect x="6.5" y="6.5" width="6" height="8" rx="1.8"/>'),
     virar: ic('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><path d="M9 13a3 3 0 0 1 5-2.2M15 13a3 3 0 0 1-5 2.2"/><path d="M14 9v2h-2M10 17v-2h2"/>'),
     alerta: ic('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/>'),
     ok: ic('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'),
@@ -251,7 +253,7 @@ return true}}registerProcessor("limpa",Limpa);`;
     const cid = CH.id, d = CH.d;
     /* desliguei: avisa na hora quem está na chamada (antes de fechar as conexões) */
     if (!remoto) for (const uid of CH.pcs.keys()) sinal(uid, "tchau", {});
-    pararChamando();
+    pararChamando(); pararDupla(true);
     CH.un.forEach(f => { try { f(); } catch (e) { } }); CH.un = [];
     [...CH.pcs.keys()].forEach(fecharPeer);
     pararLocal(CH.local);
@@ -284,6 +286,7 @@ return true}}registerProcessor("limpa",Limpa);`;
     const p = { pc, fila: [], stream: null, uid, inicio: Date.now() };
     CH.pcs.set(uid, p);
     CH.local.getTracks().forEach(t => pc.addTrack(t, CH.local));
+    if (CH.dupla) { const sd = pc.getSenders().find(x => x.track && x.track.kind === "video"); if (sd) sd.replaceTrack(CH.dupla.out).catch(() => { }); }
     if (oferta && !CH.local.getVideoTracks().length) { try { pc.addTransceiver("video", { direction: "sendrecv", streams: [CH.local] }); } catch (e) { } }
     pc.onicecandidate = e => { if (e.candidate) sinal(uid, "ice", e.candidate.toJSON()); };
     pc.ontrack = e => {
@@ -363,7 +366,7 @@ return true}}registerProcessor("limpa",Limpa);`;
   }
   function montarUI() {
     const el = document.createElement("div"); el.className = "cs-ch"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Chamada");
-    el.innerHTML = `<div class="cs-ch-top"><b>${esc(nomeChamada())}</b><small id="ch-st">Chamando…</small></div>
+    el.innerHTML = `<div class="cs-ch-top"><button class="cs-ch-min" data-s="ch-min" aria-label="Minimizar e usar o app">${I.minimizar}</button><b>${esc(nomeChamada())}</b><small id="ch-st">Chamando…</small></div>
       <div class="cs-ch-grade" id="ch-grade"></div>
       <video class="cs-ch-eu" id="ch-eu" muted playsinline autoplay ${CH.tipo === "voz" ? "hidden" : ""}></video>
       <div class="cs-ch-aviso" id="ch-aviso" hidden></div>
@@ -372,10 +375,12 @@ return true}}registerProcessor("limpa",Limpa);`;
         <button class="cs-ch-bt" data-s="ch-mic" id="ch-mic" aria-label="Desligar microfone">${I.mic}</button>
         <button class="cs-ch-bt cs-ch-troca" data-s="ch-cam" id="ch-cam" aria-label="${CH.cam ? "Mudar para voz" : "Mudar para vídeo"}">${CH.cam ? I.fone : I.video}</button>
         <button class="cs-ch-bt" data-s="ch-virar" id="ch-virar" aria-label="Trocar câmera" ${CH.cam ? "" : "hidden"}>${I.virar}</button>
+        <button class="cs-ch-bt" data-s="ch-dupla" id="ch-dupla" aria-label="Duas câmeras" aria-pressed="false" ${CH.cam ? "" : "hidden"}>${I.dupla}</button>
         <button class="cs-ch-bt" data-s="ch-convidar" id="ch-convidar" aria-label="Chamar mais alguém">${I.addUser}</button>
         <button class="cs-ch-bt fim" data-s="ch-sair" aria-label="Encerrar chamada">${I.desligar}</button></div>`;
     document.body.appendChild(el); CH.el = el; CH.aviso = null; document.body.classList.add("cs-ch-on");
     const v = el.querySelector("#ch-eu"); v.muted = true; v.volume = 0; v.srcObject = soVideo(CH.local); v.hidden = !CH.cam;
+    ligarPip(el);
     atualizarUI();
   }
   function mostrarUI() { if (CH.el) CH.el.scrollIntoView(); }
@@ -441,12 +446,15 @@ return true}}registerProcessor("limpa",Limpa);`;
     const b = CH.el.querySelector("#ch-cam"); if (b) { b.innerHTML = on ? I.fone : I.video; b.setAttribute("aria-label", on ? "Mudar para voz" : "Mudar para vídeo"); }
     toast(on ? "Chamada de vídeo" : "Chamada de voz");
     const vr = CH.el.querySelector("#ch-virar"); if (vr) vr.hidden = !on;
+    const du = CH.el.querySelector("#ch-dupla"); if (du) du.hidden = !on;
     const v = CH.el.querySelector("#ch-eu"); if (v) { v.srcObject = null; v.muted = true; v.volume = 0; v.srcObject = soVideo(CH.local); v.hidden = !on; v.style.visibility = ""; }
     atualizarUI();
   }
-  X.acoes["ch-cam"] = () => ligarCamera(!CH.cam);
+  X.acoes["ch-cam"] = () => { if (CH.cam) pararDupla(); ligarCamera(!CH.cam); };
   X.acoes["ch-virar"] = async () => {
     if (!CH.local || !CH.local.getVideoTracks().length) return;
+    /* com as duas câmeras: troca qual fica grande e qual fica no quadrinho */
+    if (CH.dupla) { CH.dupla.inv = !CH.dupla.inv; return; }
     try {
       const novo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: CH.frente ? "environment" : "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 24 } } });
       const nt = novo.getVideoTracks()[0], velha = CH.local.getVideoTracks()[0];
@@ -457,6 +465,158 @@ return true}}registerProcessor("limpa",Limpa);`;
       v.classList.toggle("traseira", !CH.frente);
     } catch (e) { toast("Não foi possível trocar a câmera."); }
   };
+
+  /* ---------- quadrinho da chamada: arrastar para qualquer canto, aumentar/diminuir com dois dedos,
+     tocar para trocar (minha imagem grande e a da outra pessoa no quadrinho) ---------- */
+  const PIPK = "cs.chPip";
+  function lerPip() { try { return Object.assign({ canto: 1, w: 104 }, JSON.parse(localStorage.getItem(PIPK) || "{}")); } catch (e) { return { canto: 1, w: 104 }; } }
+  function salvarPip(c) { try { localStorage.setItem(PIPK, JSON.stringify({ canto: c.canto, w: c.w })); } catch (e) { } }
+  const pipEl = () => CH.el && (CH.el.classList.contains("cs-ch-trocado") ? CH.el.querySelector("#ch-grade") : CH.el.querySelector("#ch-eu"));
+  function limites() {
+    const r = CH.el.getBoundingClientRect(), topo = CH.el.querySelector(".cs-ch-top"), ctl = CH.el.querySelector(".cs-ch-ctl");
+    return { W: r.width, H: r.height, t: (topo ? topo.getBoundingClientRect().bottom - r.top : 60) + 8, b: (ctl ? r.bottom - ctl.getBoundingClientRect().top : 100) + 8, m: 10 };
+  }
+  function pintarPip(x, y) {
+    const el = pipEl(); if (!el) return;
+    const c = CH.pip, L = limites(), w = Math.max(80, Math.min(c.w, L.W * 0.7)), h = Math.round(w * 4 / 3);
+    if (x == null) { x = c.canto % 2 ? L.W - w - L.m : L.m; y = c.canto < 2 ? L.t : L.H - h - L.b; }
+    x = Math.max(4, Math.min(L.W - w - 4, x)); y = Math.max(4, Math.min(L.H - h - 4, y));
+    Object.assign(el.style, { left: x + "px", top: y + "px", right: "auto", width: w + "px", height: h + "px" });
+  }
+  function limparEstiloPip(el) { if (el) ["left", "top", "right", "width", "height"].forEach(k => el.style[k] = ""); }
+  function trocarVisao() {
+    if (!CH.el || !CH.cam) return;
+    const outros = ((CH.d && CH.d.dentro) || []).filter(u => u !== eu());
+    if (outros.length !== 1 && !CH.el.classList.contains("cs-ch-trocado")) return;
+    limparEstiloPip(pipEl());
+    CH.el.classList.toggle("cs-ch-trocado"); pintarPip();
+  }
+  function ligarPip(el) {
+    CH.pip = lerPip();
+    const ptrs = new Map(); let g = null;
+    const alvo = e => { if (CH.el.classList.contains("cs-ch-mini")) return null; const p = pipEl(); return p && (e.target === p || p.contains(e.target)) ? "pip" : CH.dupla && CH.el.classList.contains("cs-ch-trocado") && e.target.id === "ch-eu" ? "dupla" : null; };
+    el.addEventListener("pointerdown", e => {
+      const a = alvo(e); if (!a || e.target.closest("button")) return;
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { e.target.setPointerCapture(e.pointerId); } catch (er) { }
+      const p = pipEl(), r = p.getBoundingClientRect(), pr = el.getBoundingClientRect();
+      if (ptrs.size === 1) g = { a, x0: e.clientX, y0: e.clientY, t0: Date.now(), px: r.left - pr.left, py: r.top - pr.top, w0: CH.pip.w, d0: 0, mov: false, dp: CH.dupla ? { ...CH.dupla.pos } : null };
+      else if (ptrs.size === 2 && g) { const [p1, p2] = [...ptrs.values()]; g.d0 = Math.hypot(p1.x - p2.x, p1.y - p2.y); g.w0 = CH.pip.w; g.dp = CH.dupla ? { ...CH.dupla.pos } : null; g.mov = true; }
+    });
+    el.addEventListener("pointermove", e => {
+      if (!g || !ptrs.has(e.pointerId)) return;
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (ptrs.size >= 2 && g.d0) {
+        const [p1, p2] = [...ptrs.values()], k = Math.hypot(p1.x - p2.x, p1.y - p2.y) / g.d0;
+        if (g.a === "dupla" && g.dp) { CH.dupla.pos.w = Math.max(0.2, Math.min(0.6, g.dp.w * k)); return; }
+        CH.pip.w = Math.max(80, Math.min(limites().W * 0.7, g.w0 * k)); pintarPip(); return;
+      }
+      const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+      if (Math.abs(dx) + Math.abs(dy) > 8) g.mov = true;
+      if (!g.mov) return;
+      if (g.a === "dupla" && g.dp) {
+        /* arrasta o quadrinho de dentro (a outra câmera) */
+        const r = e.target.getBoundingClientRect(), s = Math.max(r.width / 480, r.height / 640);
+        CH.dupla.pos.x = Math.max(0, Math.min(1 - g.dp.w, g.dp.x + dx / s / 480)); CH.dupla.pos.y = Math.max(0, Math.min(1 - g.dp.w * 480 / 640 * 4 / 3, g.dp.y + dy / s / 640));
+        return;
+      }
+      pintarPip(g.px + dx, g.py + dy);
+    });
+    const fim = e => {
+      if (!ptrs.has(e.pointerId)) return;
+      ptrs.delete(e.pointerId);
+      if (ptrs.size || !g) return;
+      const gg = g; g = null;
+      if (!gg.mov && Date.now() - gg.t0 < 350) { if (gg.a === "pip") trocarVisao(); return; }
+      if (gg.a === "dupla") { if (CH.dupla) grudarDupla(); return; }
+      /* solta: vai para o canto mais perto */
+      const p = pipEl(), r = p.getBoundingClientRect(), pr = el.getBoundingClientRect();
+      const cx = r.left - pr.left + r.width / 2, cy = r.top - pr.top + r.height / 2;
+      CH.pip.canto = (cx > pr.width / 2 ? 1 : 0) + (cy > pr.height / 2 ? 2 : 0);
+      p.style.transition = "left .2s,top .2s"; pintarPip(); setTimeout(() => { p.style.transition = ""; }, 220);
+      salvarPip(CH.pip);
+    };
+    el.addEventListener("pointerup", fim); el.addEventListener("pointercancel", fim);
+    if (!ligarPip.r) { ligarPip.r = 1; window.addEventListener("resize", () => { if (CH.el && CH.pip) pintarPip(); }); }
+    pintarPip();
+  }
+
+  /* ---------- minimizar: a chamada vira uma janelinha e dá para usar o resto do app ---------- */
+  function minimizar(on) {
+    if (!CH.el) return;
+    if (on && CH.el.classList.contains("cs-ch-trocado")) trocarVisao();
+    CH.el.classList.toggle("cs-ch-mini", !!on);
+    document.body.classList.toggle("cs-ch-on", !on);
+    ["left", "top", "right", "bottom"].forEach(k => CH.el.style[k] = "");
+    if (!on) pintarPip();
+  }
+  X.acoes["ch-min"] = () => minimizar(true);
+  /* janelinha: tocar volta para a chamada; arrastar muda de lugar */
+  document.addEventListener("pointerdown", e => {
+    const el = CH.el; if (!el || !el.classList.contains("cs-ch-mini") || !el.contains(e.target)) return;
+    const r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY; let mov = false;
+    const mv = ev => {
+      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 8) mov = true;
+      if (!mov) return;
+      const x = Math.max(4, Math.min(innerWidth - r.width - 4, r.left + ev.clientX - x0)), y = Math.max(4, Math.min(innerHeight - r.height - 4, r.top + ev.clientY - y0));
+      Object.assign(el.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" });
+    };
+    const up = () => {
+      document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
+      if (!mov) minimizar(false);
+      else { const rr = el.getBoundingClientRect(); el.style.left = (rr.left + rr.width / 2 < innerWidth / 2 ? 10 : innerWidth - rr.width - 10) + "px"; }
+    };
+    document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
+    e.preventDefault();
+  }, true);
+
+  /* ---------- duas câmeras ao mesmo tempo na videochamada (quando o celular deixa abrir as duas) ----------
+     junta as duas num quadro só (a outra câmera num quadrinho de cantos redondos) e manda esse quadro */
+  function grudarDupla() {
+    const p = CH.dupla.pos, h = p.w * 480 / 640 * 4 / 3, m = 0.04;
+    p.x = p.x + p.w / 2 < 0.5 ? m : 1 - p.w - m; p.y = p.y + h / 2 < 0.5 ? m * 0.75 : 1 - h - m * 0.75;
+  }
+  function desenharCover(cx, v, x, y, w, h) {
+    const vw = v.videoWidth, vh = v.videoHeight; if (!vw || !vh) return;
+    const k = Math.max(w / vw, h / vh), sw = w / k, sh = h / k;
+    cx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, x, y, w, h);
+  }
+  async function ligarDupla() {
+    const prin = CH.local && CH.local.getVideoTracks()[0]; if (!prin || CH.dupla) return;
+    let seg = null;
+    try { seg = await navigator.mediaDevices.getUserMedia({ video: { facingMode: CH.frente ? "environment" : "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 24 } } }); }
+    catch (e) { toast("Este celular não deixa abrir as duas câmeras ao mesmo tempo."); return; }
+    const mk = t => { const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([t]); v.play().catch(() => { }); return v; };
+    const vPrin = mk(prin), vSeg = mk(seg.getVideoTracks()[0]);
+    const cv = document.createElement("canvas"); cv.width = 480; cv.height = 640; const cx = cv.getContext("2d");
+    const out = cv.captureStream(24).getVideoTracks()[0];
+    const d = CH.dupla = { seg, out, vPrin, vSeg, prin, inv: false, pos: { x: 0.04, y: 0.03, w: 0.34 } };
+    d.timer = setInterval(() => {
+      /* grande: a de trás; pequena: a da frente (o botão de virar inverte) */
+      const tras = CH.frente ? vSeg : vPrin, fr = CH.frente ? vPrin : vSeg;
+      const g = d.inv ? fr : tras, pq = d.inv ? tras : fr;
+      cx.fillStyle = "#000"; cx.fillRect(0, 0, 480, 640);
+      desenharCover(cx, g, 0, 0, 480, 640);
+      const w = d.pos.w * 480, h = w * 4 / 3, x = d.pos.x * 480, y = d.pos.y * 640, r = 18;
+      cx.save(); cx.beginPath(); cx.roundRect ? cx.roundRect(x - 3, y - 3, w + 6, h + 6, r + 3) : cx.rect(x - 3, y - 3, w + 6, h + 6); cx.fillStyle = "rgba(255,255,255,.9)"; cx.fill();
+      cx.beginPath(); cx.roundRect ? cx.roundRect(x, y, w, h, r) : cx.rect(x, y, w, h); cx.clip(); desenharCover(cx, pq, x, y, w, h); cx.restore();
+    }, 1000 / 24);
+    CH.pcs.forEach(p => { const tv = transVideo(p.pc); if (tv) tv.sender.replaceTrack(out).catch(() => { }); });
+    const v = CH.el.querySelector("#ch-eu"); v.srcObject = new MediaStream([out]); v.classList.add("dupla");
+    const b = CH.el.querySelector("#ch-dupla"); if (b) { b.classList.add("off"); b.setAttribute("aria-pressed", "true"); }
+    /* para mexer no quadrinho de dentro, a minha imagem fica grande */
+    if (!CH.el.classList.contains("cs-ch-trocado")) trocarVisao();
+  }
+  function pararDupla(saindo) {
+    const d = CH.dupla; if (!d) return; CH.dupla = null;
+    clearInterval(d.timer); d.seg.getTracks().forEach(t => t.stop()); d.out.stop();
+    if (saindo || !CH.el) return;
+    const prin = CH.local && CH.local.getVideoTracks()[0];
+    if (prin) CH.pcs.forEach(p => { const tv = transVideo(p.pc); if (tv) tv.sender.replaceTrack(prin).catch(() => { }); });
+    const v = CH.el.querySelector("#ch-eu"); v.srcObject = soVideo(CH.local); v.classList.remove("dupla");
+    const b = CH.el.querySelector("#ch-dupla"); if (b) { b.classList.remove("off"); b.setAttribute("aria-pressed", "false"); }
+  }
+  X.acoes["ch-dupla"] = () => CH.dupla ? pararDupla() : ligarDupla();
 
   /* ---------- chamar mais alguém (todos que estão na chamada precisam aprovar) ---------- */
   function candidatos() {
@@ -675,7 +835,7 @@ return true}}registerProcessor("limpa",Limpa);`;
   const voltarAnt = window.SENOV_voltar;
   window.SENOV_voltar = function () {
     if (EN.el) { X.acoes["ch-recusar"](); return true; }
-    if (CH.el) { toast("Para sair, toque no botão vermelho."); return true; }
+    if (CH.el && !CH.el.classList.contains("cs-ch-mini")) { minimizar(true); return true; }
     return voltarAnt ? voltarAnt() : false;
   };
   window.addEventListener("pagehide", () => { if (CH.id) sair(); });
@@ -715,8 +875,21 @@ body.cs-ch-on{overflow:hidden}
 .cs-ch-esp{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px}
 .cs-ch-esp b{font-size:1.4rem}.cs-ch-esp span{opacity:.8}
 .cs-ch-grade .cs-ch-esp{grid-column:1/-1}
-.cs-ch-eu{position:absolute;right:12px;top:calc(70px + env(safe-area-inset-top,0px));width:96px;height:132px;object-fit:cover;border-radius:14px;border:2px solid rgba(255,255,255,.6);background:#000;transform:scaleX(-1);z-index:2}
-.cs-ch-eu.traseira{transform:none}
+.cs-ch-eu{position:absolute;right:12px;top:calc(70px + env(safe-area-inset-top,0px));width:96px;height:132px;object-fit:cover;border-radius:18px;border:2px solid rgba(255,255,255,.7);background:#000;transform:scaleX(-1);z-index:3;touch-action:none;box-shadow:0 8px 24px rgba(0,0,0,.35);cursor:grab}
+.cs-ch-eu.traseira,.cs-ch-eu.dupla{transform:none}
+.cs-ch-top,.cs-ch-ctl,.cs-ch-aviso,.cs-ch-conv{position:relative;z-index:4}
+.cs-ch-min{position:absolute;left:10px;top:calc(8px + env(safe-area-inset-top,0px));width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center;cursor:pointer}.cs-ch-min svg{width:24px;height:24px}
+.cs-ch.cs-ch-mini{inset:auto;right:12px;bottom:calc(84px + var(--sab,0px));width:116px;height:164px;border-radius:22px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,.45);touch-action:none;cursor:pointer;z-index:140}
+.cs-ch-mini .cs-ch-ctl,.cs-ch-mini .cs-ch-aviso,.cs-ch-mini .cs-ch-conv,.cs-ch-mini .cs-ch-eu,.cs-ch-mini .cs-ch-min,.cs-ch-mini .cs-ch-top b,.cs-ch-mini .cs-ch-nome,.cs-ch-mini .cs-ch-con{display:none!important}
+.cs-ch-mini .cs-ch-top{position:absolute;left:0;right:0;bottom:0;padding:6px;z-index:5;background:linear-gradient(transparent,rgba(0,0,0,.6))}
+.cs-ch-mini .cs-ch-grade{padding:0;gap:1px;pointer-events:none}.cs-ch-mini .cs-ch-tile{border-radius:0}
+.cs-ch-mini .cs-ch-esp{padding:4px;gap:4px}.cs-ch-mini .cs-ch-esp b,.cs-ch-mini .cs-ch-esp span{display:none}.cs-ch-mini .cs-ch-esp .cs-av{transform:scale(.6)}
+.cs-ch-mini .cs-ch-av .cs-av{transform:scale(.6)}
+body.cs-pip .cs-ch.cs-ch-mini{inset:0!important;width:auto;height:auto;border-radius:0}
+.cs-ch-trocado .cs-ch-eu{left:0!important;top:0!important;width:100%!important;height:100%!important;border-radius:0;border:0;box-shadow:none;z-index:0;cursor:default}
+.cs-ch-trocado .cs-ch-grade{position:absolute;z-index:3;padding:0;border-radius:18px;overflow:hidden;border:2px solid rgba(255,255,255,.7);box-shadow:0 8px 24px rgba(0,0,0,.35);touch-action:none;flex:none}
+.cs-ch-trocado .cs-ch-grade .cs-ch-tile{border-radius:0}.cs-ch-trocado .cs-ch-nome,.cs-ch-trocado .cs-ch-con{display:none}
+.cs-ch-trocado .cs-ch-top{background:linear-gradient(rgba(0,0,0,.45),transparent)}.cs-ch-trocado .cs-ch-ctl{margin-top:auto;background:linear-gradient(transparent,rgba(0,0,0,.45))}
 .cs-ch-aviso{margin:0 12px 6px;background:rgba(255,255,255,.12);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:.9rem}
 .cs-ch-aviso .btn{align-self:flex-start}
 .cs-ch-ctl{display:flex;justify-content:center;gap:clamp(8px,3vw,16px);padding:14px 10px calc(22px + var(--sab,0px))}
@@ -736,7 +909,7 @@ body.cs-ch-on{overflow:hidden}
 @keyframes csToque{50%{transform:scale(1.08)}}
 body.cs-pip .cs-ch-top,body.cs-pip .cs-ch-ctl,body.cs-pip .cs-ch-aviso,body.cs-pip .cs-ch-nome,body.cs-pip .cs-ch-con{display:none!important}
 body.cs-pip .cs-ch-grade{padding:0;gap:2px}body.cs-pip .cs-ch-tile{border-radius:0}
-body.cs-pip .cs-ch-eu{width:28%;height:auto;aspect-ratio:3/4;top:6px;right:6px;border-width:1px}
+body.cs-pip .cs-ch-eu{width:28%!important;height:auto!important;aspect-ratio:3/4;top:6px!important;left:auto!important;right:6px!important;border-width:1px}
 /* chamada recebendo: degradê vivo, ondas em volta da foto, botões de vidro */
 .cs-ch-entra{background:#0b0716;overflow:hidden}
 .cs-ch-fundo{position:absolute;inset:0;overflow:hidden;z-index:0}
