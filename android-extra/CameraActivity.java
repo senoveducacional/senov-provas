@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.SurfaceTexture;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -157,6 +158,9 @@ public class CameraActivity extends AppCompatActivity {
     /* Dupla (frente + trás) */
     private boolean dupla, concorrente;
     private File duplaA;
+    /* Dupla de verdade (duas câmeras juntas, desenhadas no DuplaGL) */
+    private DuplaGL gl; private TextureView duplaView; private boolean gravDupla, duplaLimpar;
+    private boolean gravandoAlgo() { return gravando != null || gravDupla; }
     /* música escolhida antes de gravar */
     private String musicaUri, musicaNome;
     private int musicaInicio;
@@ -319,6 +323,7 @@ public class CameraActivity extends AppCompatActivity {
             @Override public void onChildViewRemoved(View pai, View filho) { }
         });
         raiz.addView(preview, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        montarDupla();
         vGrade = new View(this) {
             final Paint pg = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas c) {
@@ -408,7 +413,7 @@ public class CameraActivity extends AppCompatActivity {
         galeria.setOnClickListener(v -> abrirGaleria());
         disparo = new View(this); disparo.setContentDescription("Fotografar ou gravar"); disparo.setOnClickListener(v -> disparar());
         trocar = new Icone(this, Icone.TROCAR); trocar.setContentDescription("Trocar câmera"); trocar.setBackground(redondo(Color.argb(70, 255, 255, 255)));
-        trocar.setOnClickListener(v -> { if (gravando != null || capturandoLoop || ocupado) return; frente = !frente; trocar.animate().rotationBy(180).setDuration(250).start(); ligar(); });
+        trocar.setOnClickListener(v -> { if (dupla && concorrente && gl != null) { gl.inv = !gl.inv; frente = gl.inv; trocar.animate().rotationBy(180).setDuration(250).start(); return; } if (gravandoAlgo() || capturandoLoop || ocupado) return; frente = !frente; trocar.animate().rotationBy(180).setDuration(250).start(); ligar(); });
         LinearLayout.LayoutParams ld = new LinearLayout.LayoutParams(dp(78), dp(78)); ld.leftMargin = dp(46); ld.rightMargin = dp(46);
         linha.addView(galeria, new LinearLayout.LayoutParams(dp(50), dp(50))); linha.addView(disparo, ld); linha.addView(trocar, new LinearLayout.LayoutParams(dp(50), dp(50)));
         /* toque no disparador: encolhe um pouco, como no iPhone */
@@ -482,7 +487,7 @@ public class CameraActivity extends AppCompatActivity {
         if (isFinishing()) return;
         h.postDelayed(this::olharLuz, 1500);
         try {
-            if (!"auto".equals(noite) || gravando != null || capturandoLoop || ocupado || loop || square > 0 || dupla) return;
+            if (!"auto".equals(noite) || gravandoAlgo() || capturandoLoop || ocupado || loop || square > 0 || dupla) return;
             if (!(M_FOTO.equals(modo) || (M_NOTURNO.equals(modo) && noiteAuto))) return;
             if (!extensaoDisponivel(ExtensionMode.NIGHT)) return;
             android.graphics.Bitmap b = preview.getBitmap(); if (b == null) return;
@@ -601,13 +606,13 @@ public class CameraActivity extends AppCompatActivity {
     private void pintarDisparo() {
         /* disparador estilo iPhone: aro branco, espaço e miolo (branco = foto, vermelho = vídeo, quadradinho = gravando) */
         boolean vid = M_VIDEO.equals(modo) && !loop && square == 0;
-        boolean rec = gravando != null || capturandoLoop;
+        boolean rec = gravandoAlgo() || capturandoLoop;
         GradientDrawable aro = new GradientDrawable(); aro.setShape(GradientDrawable.OVAL); aro.setColor(Color.TRANSPARENT); aro.setStroke(dp(4), loop ? AMARELO : Color.WHITE);
         GradientDrawable miolo = new GradientDrawable();
         miolo.setColor(vid || rec ? Color.rgb(255, 59, 48) : Color.WHITE);
-        if (gravando != null) { miolo.setShape(GradientDrawable.RECTANGLE); miolo.setCornerRadius(dp(7)); } else miolo.setShape(GradientDrawable.OVAL);
+        if (gravandoAlgo()) { miolo.setShape(GradientDrawable.RECTANGLE); miolo.setCornerRadius(dp(7)); } else miolo.setShape(GradientDrawable.OVAL);
         android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{aro, miolo});
-        int ins = gravando != null ? dp(25) : dp(8);
+        int ins = gravandoAlgo() ? dp(25) : dp(8);
         ld.setLayerInset(1, ins, ins, ins, ins);
         disparo.setBackground(ld);
     }
@@ -752,7 +757,7 @@ public class CameraActivity extends AppCompatActivity {
         } catch (Exception e) { }
     }
     private void trocarModo(String m) {
-        if (gravando != null || capturandoLoop || ocupado) return;
+        if (gravandoAlgo() || capturandoLoop || ocupado) return;
         boolean ferr = loop || square > 0;
         if (modo.equals(m) && !ferr) return;
         if (loop) loop = false;
@@ -768,7 +773,7 @@ public class CameraActivity extends AppCompatActivity {
 
     /* ---------- Loop ---------- */
     private void alternarLoop() {
-        if (gravando != null || capturandoLoop || ocupado) return;
+        if (gravandoAlgo() || capturandoLoop || ocupado) return;
         if (square > 0) sairSquare();
         dupla = false;
         loop = !loop;
@@ -929,7 +934,7 @@ public class CameraActivity extends AppCompatActivity {
 
     /* ---------- Square (várias fotos numa grade) ---------- */
     private void alternarSquare() {
-        if (gravando != null || capturandoLoop || ocupado) return;
+        if (gravandoAlgo() || capturandoLoop || ocupado) return;
         if (square > 0) { sairSquare(); pintarModos(); pintarTopo(); pintarDisparo(); pintarFerramentas(); ligar(); return; }
         loop = false; dupla = false;
         if (!M_FOTO.equals(modo)) modo = M_FOTO;
@@ -1097,6 +1102,7 @@ public class CameraActivity extends AppCompatActivity {
         try {
             provedor.unbindAll();
             analise = null;
+            if (duplaView != null && duplaView.getVisibility() != View.GONE) { duplaView.setVisibility(View.GONE); preview.setVisibility(View.VISIBLE); }
             if (dupla && !loop && square == 0) {
                 if (ligarDupla()) { pintarTopo(); pintarZooms(); camera.getCameraInfo().getZoomState().observe(this, z -> pintarZooms()); ((View) exposicao.getParent()).setVisibility(View.GONE); return; }
                 concorrente = false;
@@ -1170,7 +1176,66 @@ public class CameraActivity extends AppCompatActivity {
         }
     }
 
-    /* duas câmeras ao mesmo tempo (CameraX: câmera concorrente com composição, a menor no canto) */
+    /* ---------- Dupla: tela própria (9:16) onde o DuplaGL desenha as duas câmeras ----------
+       arrastar o quadrinho muda de lugar (solta e ele vai para o canto mais perto), pinça aumenta/diminui,
+       toque duplo troca qual câmera fica grande */
+    private void montarDupla() {
+        duplaView = new TextureView(this);
+        duplaView.setVisibility(View.GONE);
+        duplaView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture s, int w, int hh) { if (gl != null) gl.definirTela(s, w, hh); }
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int hh) { if (gl != null) gl.tamanhoTela(w, hh); }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture s) { if (gl != null) gl.removerTela(); return true; }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture s) { }
+        });
+        raiz.addView(duplaView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        /* sempre 9:16 (igual à foto e ao vídeo), centralizada */
+        raiz.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int W = r - l, H = b - t; if (W <= 0 || H <= 0) return;
+            int w = W, hh = W * 16 / 9; if (hh > H) { hh = H; w = H * 9 / 16; }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) duplaView.getLayoutParams();
+            if (lp.width != w || lp.height != hh) { lp.width = w; lp.height = hh; lp.gravity = Gravity.CENTER; duplaView.post(() -> duplaView.setLayoutParams(lp)); }
+        });
+        final ScaleGestureDetector esc = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector d) { if (gl != null) { gl.pw = Math.max(0.2f, Math.min(0.6f, gl.pw * d.getScaleFactor())); limitarPip(); } return true; }
+        });
+        final GestureDetector dois = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDoubleTap(MotionEvent e) { if (gl != null) { gl.inv = !gl.inv; frente = gl.inv; } return true; }
+        });
+        final float[] ini = new float[4]; final boolean[] arr = { false };
+        duplaView.setOnTouchListener((v, e) -> {
+            if (gl == null) return false;
+            esc.onTouchEvent(e); dois.onTouchEvent(e);
+            float W = Math.max(1, v.getWidth()), H = Math.max(1, v.getHeight());
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    ini[0] = e.getX(); ini[1] = e.getY(); ini[2] = gl.px; ini[3] = gl.py;
+                    float nx = ini[0] / W, ny = ini[1] / H;
+                    arr[0] = nx >= gl.px - 0.03f && nx <= gl.px + gl.pw + 0.03f && ny >= gl.py - 0.03f && ny <= gl.py + gl.altura() + 0.03f;
+                    break;
+                }
+                case MotionEvent.ACTION_POINTER_DOWN: arr[0] = false; break;
+                case MotionEvent.ACTION_MOVE:
+                    if (arr[0] && e.getPointerCount() == 1 && !esc.isInProgress()) { gl.px = ini[2] + (e.getX() - ini[0]) / W; gl.py = ini[3] + (e.getY() - ini[1]) / H; limitarPip(); }
+                    break;
+                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+                    grudarPip(); arr[0] = false; break;
+            }
+            return true;
+        });
+    }
+    private void limitarPip() {
+        gl.px = Math.max(0.01f, Math.min(0.99f - gl.pw, gl.px));
+        gl.py = Math.max(0.01f, Math.min(0.99f - gl.altura(), gl.py));
+    }
+    private void grudarPip() {
+        if (gl == null) return;
+        float m = 0.045f, h2 = gl.altura();
+        gl.px = gl.px + gl.pw / 2 < 0.5f ? m : 1f - gl.pw - m;
+        gl.py = gl.py + h2 / 2 < 0.5f ? 0.07f : 1f - h2 - 0.05f;
+        limitarPip();
+    }
+    /* duas câmeras ao mesmo tempo (câmeras concorrentes do CameraX, cada uma na sua superfície; quem junta é o DuplaGL) */
     private boolean ligarDupla() {
         try {
             if (Build.VERSION.SDK_INT < 30) return false;
@@ -1185,26 +1250,21 @@ public class CameraActivity extends AppCompatActivity {
                 if (t != null && f != null) { tras = t; fr = f; break; }
             }
             if (tras == null) return false;
-            Preview p = new Preview.Builder().build();
-            p.setSurfaceProvider(preview.getSurfaceProvider());
-            UseCaseGroup.Builder gb = new UseCaseGroup.Builder().addUseCase(p);
+            if (gl == null) gl = new DuplaGL();
+            Executor ex = ContextCompat.getMainExecutor(this);
+            Preview p0 = new Preview.Builder().setResolutionSelector(resolucao(new Size(1280, 720))).build();
+            Preview p1 = new Preview.Builder().setResolutionSelector(resolucao(new Size(1280, 720))).build();
+            p0.setSurfaceProvider(ex, r -> gl.fornecer(0, r, ex));
+            p1.setSurfaceProvider(ex, r -> gl.fornecer(1, r, ex));
             captura = null; analise = null; video = null;
-            if (M_VIDEO.equals(modo)) {
-                Recorder rec = new Recorder.Builder()
-                    .setQualitySelector(QualitySelector.fromOrderedList(Arrays.asList(Quality.HD, Quality.SD), FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
-                    .build();
-                video = new VideoCapture.Builder<>(rec).build();
-                gb.addUseCase(video);
-            }
-            UseCaseGroup g = gb.build();
-            CameraSelector grande = frente ? fr : tras, pequena = frente ? tras : fr;
-            LayoutSettings cheio = new LayoutSettings.Builder().setAlpha(1f).setOffsetX(0f).setOffsetY(0f).setWidth(1f).setHeight(1f).build();
-            LayoutSettings canto = new LayoutSettings.Builder().setAlpha(1f).setOffsetX(-0.56f).setOffsetY(0.58f).setWidth(0.38f).setHeight(0.38f).build();
             ConcurrentCamera cc = provedor.bindToLifecycle(Arrays.asList(
-                new ConcurrentCamera.SingleCameraConfig(grande, g, cheio, this),
-                new ConcurrentCamera.SingleCameraConfig(pequena, g, canto, this)));
+                new ConcurrentCamera.SingleCameraConfig(tras, new UseCaseGroup.Builder().addUseCase(p0).build(), this),
+                new ConcurrentCamera.SingleCameraConfig(fr, new UseCaseGroup.Builder().addUseCase(p1).build(), this)));
             camera = cc.getCameras().get(0);
+            gl.inv = frente;
             concorrente = true;
+            preview.setVisibility(View.INVISIBLE); duplaView.setVisibility(View.VISIBLE);
+            if (duplaView.isAvailable()) gl.definirTela(duplaView.getSurfaceTexture(), duplaView.getWidth(), duplaView.getHeight());
             return true;
         } catch (Throwable t) {
             try { provedor.unbindAll(); } catch (Exception e) { }
@@ -1212,24 +1272,48 @@ public class CameraActivity extends AppCompatActivity {
             return false;
         }
     }
+    private void gravarDupla() {
+        if (gravDupla) { pararGravacaoDupla(); return; }
+        if (gl == null || ocupado) return;
+        boolean comSom = tocador != null && musicaPronta;
+        duplaLimpar = temAudio() && !comSom;
+        saida = novoArquivo("mp4");
+        if (!gl.comecar(saida, duplaLimpar)) { Toast.makeText(this, "Não deu para gravar com as duas câmeras.", Toast.LENGTH_SHORT).show(); return; }
+        gravDupla = true;
+        inicio = System.currentTimeMillis();
+        if (comSom) tocarMusica();
+        trocar.setAlpha(0.3f); modos.setAlpha(0.3f); galeria.setAlpha(0.3f); pintarTopo();
+        pintarDisparo(); pintarFerramentas();
+        relogio();
+        h.postDelayed(() -> { if (gravDupla) pararGravacaoDupla(); }, maxSeg * 1000L);
+    }
+    private void pararGravacaoDupla() {
+        if (!gravDupla || gl == null) return;
+        gravDupla = false; ocupado = true;
+        h.removeCallbacksAndMessages(null); pararMusica();
+        mostrarAviso("Salvando…", 0);
+        gl.parar(f -> {
+            ocupado = false; esconderAviso();
+            if (f != null && f.length() > 0) { if (duplaLimpar) limparSom(f); else concluir(f, "video/mp4", true); }
+            else { pintarDisparo(); modos.setAlpha(1f); trocar.setAlpha(1f); galeria.setAlpha(1f); pintarFerramentas(); Toast.makeText(CameraActivity.this, "A gravação falhou. Tente de novo.", Toast.LENGTH_SHORT).show(); }
+        });
+    }
     private void alternarDupla() {
-        if (gravando != null || capturandoLoop || ocupado) return;
+        if (gravandoAlgo() || capturandoLoop || ocupado) return;
         if (square > 0) sairSquare();
         loop = false; dupla = !dupla; duplaA = null;
         if (M_RETRATO.equals(modo) || M_NOTURNO.equals(modo) || M_PRO.equals(modo)) modo = M_FOTO;
         pintarModos(); pintarTopo(); pintarDisparo(); pintarFerramentas(); ligar();
     }
-    /* foto da Dupla ao mesmo tempo: o quadro já vem composto na prévia */
+    /* foto da Dupla ao mesmo tempo: o DuplaGL desenha o quadro (1080 × 1920) com o quadrinho redondo */
     private void fotoDaPrevia() {
-        Bitmap b = preview.getBitmap();
-        if (b == null) { Toast.makeText(this, "Não deu para tirar a foto. Tente de novo.", Toast.LENGTH_SHORT).show(); return; }
+        if (gl == null || ocupado) return;
         brilho.setAlpha(0.85f); brilho.animate().alpha(0f).setDuration(260).start();
-        final File f = novoArquivo("jpg");
         ocupado = true;
-        trabalho.execute(() -> {
-            try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.JPEG, 92, o); } catch (Exception e) { }
-            b.recycle();
-            h.post(() -> { ocupado = false; concluir(f, "image/jpeg", false); });
+        gl.foto(novoArquivo("jpg"), f -> {
+            ocupado = false;
+            if (f == null) { Toast.makeText(this, "Não deu para tirar a foto. Tente de novo.", Toast.LENGTH_SHORT).show(); return; }
+            concluir(f, "image/jpeg", false);
         });
     }
     /* Dupla sem câmera concorrente: junta as duas fotos (a segunda pequena no canto, como no BeReal) */
@@ -1276,7 +1360,7 @@ public class CameraActivity extends AppCompatActivity {
 
     /* ---------- música antes de gravar ---------- */
     private void pedirMusica() {
-        if (gravando != null || capturandoLoop || ocupado || terminou) return;
+        if (gravandoAlgo() || capturandoLoop || ocupado || terminou) return;
         terminou = true;
         pararMusica();
         Intent r = new Intent(); r.putExtra("acao", "musica");
@@ -1320,6 +1404,7 @@ public class CameraActivity extends AppCompatActivity {
             fotografar();
             return;
         }
+        if (dupla && concorrente) { gravarDupla(); return; }
         if (video == null) return;
         if (gravando != null) { gravando.stop(); return; }
         Executor ex = ContextCompat.getMainExecutor(this);
@@ -1403,7 +1488,7 @@ public class CameraActivity extends AppCompatActivity {
 
     /* ---------- galeria ---------- */
     private void abrirGaleria() {
-        if (gravando != null || capturandoLoop || ocupado) return;
+        if (gravandoAlgo() || capturandoLoop || ocupado) return;
         Intent i = new Intent(Intent.ACTION_GET_CONTENT);
         i.setType("*/*");
         i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
@@ -1457,6 +1542,7 @@ public class CameraActivity extends AppCompatActivity {
         if (terminou) return; terminou = true;
         capturandoLoop = false;
         if (gravando != null) { try { gravando.stop(); } catch (Exception e) { } gravando = null; }
+        if (gravDupla && gl != null) { gravDupla = false; gl.parar(f -> { }); }
         pararMusica();
         setResult(RESULT_CANCELED);
         finish();
@@ -1464,6 +1550,7 @@ public class CameraActivity extends AppCompatActivity {
     @Override
     public void onBackPressed() {
         if (gravando != null) { gravando.stop(); return; }
+        if (gravDupla) { pararGravacaoDupla(); return; }
         if (ocupado) return;
         if (square > 0 && !celulas.isEmpty()) { desfazerSquare(); return; }
         cancelar();
@@ -1475,6 +1562,7 @@ public class CameraActivity extends AppCompatActivity {
         if (gravando != null) { try { gravando.stop(); } catch (Exception e) { } }
         try { if (provedor != null) provedor.unbindAll(); } catch (Exception e) { }
         if (tocador != null) { try { tocador.release(); } catch (Exception e) { } tocador = null; }
+        if (gl != null) { gl.liberar(); gl = null; }
         trabalho.shutdown();
         super.onDestroy();
     }
