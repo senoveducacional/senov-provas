@@ -270,7 +270,7 @@
         } catch (e) { }
       } else if (f.mus) {
         try {
-          const u = f.mus.fonte === "chatmil" ? await X.urlMusica({ id: f.mus.id }) : f.mus.url; if (itemAtual() !== meuItem || !u) return;
+          const u = f.mus.fonte === "chatmil" ? await X.urlMusica({ id: f.mus.id }) : (X.urlLocalMusica ? X.urlLocalMusica(f.mus.url) : f.mus.url); if (itemAtual() !== meuItem || !u) return;
           if (VW.midia && f.tipo === "video") VW.midia.volume = 0.35;
           const a = new Audio(u); VW.aud = a; a.muted = !lerLS("cs.flsom", true);
           a.addEventListener("loadedmetadata", () => { try { a.currentTime = f.mus.inicio || 0; } catch (e) { } a.play().catch(() => { }); }, { once: true });
@@ -490,9 +490,10 @@
     if (!mu) return {};
     try {
       let uri;
-      if (mu.lib && mu.lib.fonte !== "chatmil" && /^https:\/\//.test(mu.lib.url || "")) uri = mu.lib.url;
+      const local = mu.lib && X.musicaPadrao && X.musicaPadrao(mu.lib.url);
+      if (mu.lib && !local && mu.lib.fonte !== "chatmil" && /^https:\/\//.test(mu.lib.url || "")) uri = mu.lib.url;
       else {
-        const b = mu.lib ? await (await fetch(await X.urlMusica(mu.lib))).blob() : mu.arq;
+        const b = mu.lib ? await (await fetch(local ? X.urlLocalMusica(mu.lib.url) : await X.urlMusica(mu.lib))).blob() : mu.arq;
         if (!b || !M.paraCache) return {};
         uri = await M.paraCache(b, "musica." + ((b.type || "").includes("mp4") ? "m4a" : (b.type || "").includes("ogg") ? "ogg" : "mp3"));
       }
@@ -811,14 +812,30 @@
     if (CR.prevAud) { CR.prevAud.pause(); }
     const video = CR.fonteTipo === "video";
     if (video) CR.fonte.pause();
-    const barra = M.barraEnvio(CR.destino === "flash" ? "Flash" : CR.destino === "xflesh" ? "MyFlash" : "destaque"), txt = document.querySelector(".cs-up span");
-    const fase = t => { if (txt) txt.textContent = t; };
+    /* o que precisa da tela (miniatura e a foto) sai agora; o resto (preparar o vídeo e enviar) continua
+       em segundo plano, com a barrinha embaixo — a pessoa já pode usar o app */
+    let thumb = null, fotoPronta = null;
     try {
-      let midia, mime, dur = CR.dur, thumb = await miniatura(CR.fonte);
+      thumb = await miniatura(CR.fonte);
       if (!video) {
         const cv = document.createElement("canvas"), [w, h] = dims(CR.fonte), k = Math.min(1, 1440 / Math.max(w, h)); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
         const cx = cv.getContext("2d"); if (CR.jaComEfeito && !CR.ef.foco) cx.drawImage(CR.fonte, 0, 0, cv.width, cv.height); else comEfeito(cx, cv.width, cv.height, CR.fonte, CR.jaComEfeito ? { tom: "natural", suave: 0, luz: 0, foco: CR.ef.foco } : CR.ef, false);
-        midia = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85)); mime = "image/jpeg"; cv.width = cv.height = 0;
+        fotoPronta = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85)); cv.width = cv.height = 0;
+      }
+    } catch (e) { console.warn(e); CR.publicando = false; toast(msgErro(e)); if (video && CR.fonte) CR.fonte.play().catch(() => { }); return; }
+    const CRp = { ...CR, ef: { ...(CR.ef || {}) }, para: [...(CR.para || [])] };
+    CR.publicando = false; fecharCriador(); pintar();
+    await publicarFundo(CRp, leg, video, thumb, fotoPronta);
+  };
+  async function publicarFundo(CR, leg, video, thumb, fotoPronta) {
+    const maxDur = () => CR.destino === "xflesh" ? 60 : MAXDUR;
+    const barra = M.barraEnvio(CR.destino === "flash" ? "Flash" : CR.destino === "xflesh" ? "MyFlash" : "destaque");
+    const fase = t => { if (barra.texto) barra.texto(t); };
+    toast("Publicando… pode continuar usando o app.");
+    try {
+      let midia, mime, dur = CR.dur;
+      if (!video) {
+        midia = fotoPronta; mime = "image/jpeg";
         dur = CR.musica ? Math.min(maxDur(), 15) : 6;
       } else {
         const precisa = !CR.jaComEfeito || !!CR.vfx || !!CR.ef.foco || CR.durTotal > maxDur() + 0.5 || CR.blob.size > 12e6;
@@ -857,9 +874,9 @@
         FL.meus.push(f); toast("Flash publicado! Fica 24 horas.");
       }
       try { localStorage.removeItem("cs.xfjogou"); } catch (e) { }
-      barra(null); CR.publicando = false; fecharCriador(); pintar();
-    } catch (e) { console.warn(e); barra(null); CR.publicando = false; toast(e && e.msg || msgErro(e)); if (video && CR.fonte) CR.fonte.play().catch(() => { }); }
-  };
+      barra(null); pintar();
+    } catch (e) { console.warn(e); barra(null); toast("Não foi publicado: " + (e && e.msg || msgErro(e))); }
+  }
 
   /* ================= Configurações: quem vê meus Flashes ================= */
   X.configPriv.push(p => `<div class="cs-linha"><span class="cs-lic">${I.flash}</span><span><b>Quem vê meus Flashes</b>
