@@ -234,7 +234,7 @@
   function htmlJogo() {
     if (jaJogou()) return `<div class="xf-jg-area xf-jg-so"><button class="xf-jg-cam" data-s="xf-criar-xf" aria-label="Publique um MyFlash para jogar de novo">${I.camera}</button><span class="xf-jg-cad" aria-hidden="true">🎮🔒</span></div>`;
     const k = JOGOS.findIndex(j => j[0] === JG.jogo), prox = JOGOS[(k + 1) % JOGOS.length];
-    const troca = `<button class="xf-jg-troca" data-s="xf-jogo" data-v="${prox[0]}" aria-label="Trocar jogo: ${prox[2]}"><span>${JOGOS[k][1]}</span><i>↻</i></button>`;
+    const troca = `<button class="xf-jg-troca" data-s="xf-jogo" data-v="${prox[0]}" aria-label="Trocar jogo: ${prox[2]}"><span>${prox[1]}</span><i>↻</i></button>`;
     const nv = nivel(JG.jogo), selo = `<span class="xf-jg-nv" aria-label="Nível ${nv}">⭐${nv}</span>`;
     let corpo = "";
     if (JG.jogo === "mem") {
@@ -245,7 +245,8 @@
       const nb = nivel("bol"), vel = Math.max(2.2, 5 - 0.35 * (nb - 1)), qb = bombas();
       corpo = `<div class="xf-bol" id="xf-bol">${Array.from({ length: 10 }, (_, i) => `<button class="xf-bolha" data-s="xf-bolha" style="--x:${8 + (i * 9) % 80}%;--d:${(i * 0.7) % 4}s;--t:${(vel + (i % 4) * 0.5).toFixed(2)}s" aria-label="Bolha">${["🎈", "🫧", "🎈", "⭐", "🫧"][i % 5]}</button>`).join("")}${Array.from({ length: qb }, (_, i) => `<button class="xf-bolha xf-bomba" data-s="xf-bomba" style="--x:${15 + (i * 23) % 70}%;--d:${(1.3 + i * 1.1).toFixed(1)}s;--t:${(vel + 0.4).toFixed(2)}s" aria-label="Bomba">💣</button>`).join("")}</div><b class="xf-placar">${JG.bolhas}/${metaBolhas()}</b>`;
     } else corpo = quebraCabeca();
-    return `<div class="xf-jg-area">${selo}${corpo}</div>${troca}`;
+    /* cartão do jogo: em cima o nível e o botão que troca de jogo; embaixo o jogo, centralizado */
+    return `<div class="xf-jg"><div class="xf-jg-h">${selo}<span class="xf-jg-nome" aria-hidden="true">${JOGOS[k][1]}</span>${troca}</div><div class="xf-jg-area">${corpo}</div></div>`;
   }
   function repintarJogo() { const v = document.querySelector(".xf-vazio"); if (v) v.innerHTML = htmlJogo(); }
   Object.assign(X.acoes, {
@@ -363,7 +364,7 @@
     const id = x.id; let u = null, ini = 0, dur = x.dur || 15;
     try {
       if (x.musica) u = URL.createObjectURL(await F.baixar("xflesh", x.id, "som", x.musicaMime || "audio/webm"));
-      else if (x.mus) { u = x.mus.fonte === "chatmil" ? await X.urlMusica({ id: x.mus.id }) : x.mus.url; ini = x.mus.inicio || 0; }
+      else if (x.mus) { u = x.mus.fonte === "chatmil" ? await X.urlMusica({ id: x.mus.id }) : (X.urlLocalMusica ? X.urlLocalMusica(x.mus.url) : x.mus.url); ini = x.mus.inicio || 0; }
     } catch (e) { return; }
     if (!u || XF.ativo !== id) return;
     const a = new Audio(u); XF.aud = a; a.muted = XF.mudo;
@@ -453,8 +454,13 @@
   }
   async function sheetComent(id) {
     const x = itemPorId(id); if (!x) return;
-    window.abrirSheet(`<div class="sheet-h"><h2>Comentários</h2></div><div class="xf-cl" id="xf-cl"><div class="spin"></div></div>
+    const jaAberto = !!$("#xf-cl");
+    if (!jaAberto) {
+      window.abrirSheet(`<div class="xf-cl" id="xf-cl"><div class="spin"></div></div>
       <form class="xf-cf" id="xf-f-com" data-id="${esc(id)}"><input class="in" id="xf-com" maxlength="500" placeholder="Comentar…" autocomplete="off"><button class="btn primary" aria-label="Enviar">${I.enviar}</button></form>`);
+      /* comentários por cima da publicação, sem cobrir a imagem: só o texto tem fundo */
+      const sc = document.querySelector("#layer .scrim"); if (sc) sc.classList.add("xf-scrim-com");
+    }
     try {
       const s = await fb.getDocs(fb.query(C("xflesh", id, "coments"), fb.orderBy("em", "desc"), fb.limit(80)));
       const l = s.docs.map(d => ({ id: d.id, ...A.dadosDe(d) })).filter(c => !SO.bloqueados.has(c.autor));
@@ -623,8 +629,8 @@ body.cs-xf.cs-xf-claro .nav button[aria-current="page"]{color:var(--primary)}bod
 .xf-jogos{display:flex;gap:10px;justify-content:center;margin-bottom:6px}
 .xf-jogos button{width:46px;height:46px;border-radius:50%;border:1.5px solid rgba(176,38,255,.25);background:rgba(255,255,255,.7);font-size:1.35rem;cursor:pointer;display:grid;place-items:center}
 .xf-jogos button[aria-pressed="true"]{background:linear-gradient(135deg,#FF3D7F,#B026FF);border-color:transparent;box-shadow:0 6px 16px rgba(176,38,255,.3)}
-.xf-mem{display:grid;grid-template-columns:repeat(4,64px);gap:10px;justify-content:center;margin-top:10px}
-.xf-carta{width:64px;height:84px;border-radius:14px;border:0;cursor:pointer;background:linear-gradient(135deg,#FF3D7F,#B026FF);box-shadow:0 6px 14px rgba(176,38,255,.25);font-size:1.9rem;display:grid;place-items:center;transition:transform .25s}
+.xf-mem{display:grid;grid-template-columns:repeat(4,70px);gap:12px;justify-content:center}
+.xf-carta{width:70px;height:92px;border-radius:14px;border:0;cursor:pointer;background:linear-gradient(135deg,#FF3D7F,#B026FF);box-shadow:0 6px 14px rgba(176,38,255,.25);font-size:1.9rem;display:grid;place-items:center;transition:transform .25s}
 .xf-carta.aberta{background:#fff;transform:rotateY(0) scale(1.03);box-shadow:0 4px 12px rgba(0,0,0,.12)}.xf-carta.ok{opacity:.55;transform:scale(.94)}
 .xf-denovo{margin-top:14px;width:48px;height:48px;border-radius:50%;border:0;background:linear-gradient(135deg,#FF3D7F,#B026FF);color:#fff;font-size:1.4rem;cursor:pointer}
 .xf-bol{position:relative;width:100%;height:100%;min-height:280px;margin:0 auto;overflow:hidden;border-radius:24px;background:linear-gradient(180deg,rgba(176,38,255,.08),rgba(255,61,127,.08))}
@@ -685,11 +691,17 @@ body.cs-xf.cs-xf-claro .nav button[aria-current="page"]{color:var(--primary)}bod
 .xf-criar{position:absolute;right:14px;bottom:auto;top:calc(54px + env(safe-area-inset-top,0px));z-index:3;width:44px;height:44px;border-radius:14px;border:0;background:linear-gradient(135deg,#25F4EE,#FE2C55);color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,.35)}
 .xf-criar svg{width:24px;height:24px;stroke-width:3}
 .xf.fixo .xf-criar{display:none}
-.xf-vazio{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:14px;color:inherit;text-align:center;padding:calc(112px + env(safe-area-inset-top,0px)) 16px 24px;box-sizing:border-box}
+.xf-vazio{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:inherit;text-align:center;padding:calc(112px + env(safe-area-inset-top,0px)) 14px 18px;box-sizing:border-box}
 .xf-vazio:has(.spin){justify-content:center;padding-top:20px}
-.xf-jg-area{position:relative;width:min(88vw,360px);flex:1 1 auto;max-height:440px;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.xf-jg-troca{display:inline-flex;align-items:center;gap:8px;height:52px;padding:0 18px 0 14px;border-radius:999px;border:0;background:linear-gradient(135deg,#FF3D7F,#B026FF);color:#fff;font:inherit;font-size:1.5rem;box-shadow:0 8px 20px rgba(176,38,255,.35);cursor:pointer;flex:none}
-.xf-jg-nv{position:absolute;top:6px;left:8px;z-index:2;font-size:.85rem;font-weight:800;color:#B026FF;background:rgba(176,38,255,.1);border-radius:999px;padding:3px 9px}
+.xf-jg{width:min(100%,400px);flex:1 1 auto;max-height:600px;min-height:0;display:flex;flex-direction:column;gap:10px;padding:12px;box-sizing:border-box;border-radius:28px;background:color-mix(in srgb,var(--surface,#fff) 70%,transparent);border:1px solid rgba(176,38,255,.14);box-shadow:0 14px 40px rgba(176,38,255,.12)}
+.xf-jogo-it .xf-jg{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);box-shadow:none}
+.xf-jg-h{display:flex;align-items:center;gap:8px;flex:none}
+.xf-jg-nome{flex:1;font-size:1.6rem;line-height:1;text-align:center}
+.xf-jg-area{position:relative;width:100%;flex:1 1 auto;min-height:280px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.xf-jg-area.xf-jg-so{flex:none;min-height:0}
+.xf-jg-troca{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 12px 0 10px;border-radius:999px;border:0;background:linear-gradient(135deg,#FF3D7F,#B026FF);color:#fff;font:inherit;font-size:1.2rem;box-shadow:0 6px 16px rgba(176,38,255,.3);cursor:pointer;flex:none;min-width:84px;justify-content:center}
+.xf-jg-nv{flex:none;min-width:84px;box-sizing:border-box;text-align:center;font-size:.9rem;font-weight:800;color:#B026FF;background:rgba(176,38,255,.1);border-radius:999px;padding:8px 10px}
+.xf-jogo-it .xf-jg-nv{color:#E9B8FF;background:rgba(176,38,255,.22)}
 .xf-mem.xf-mem-g{grid-template-columns:repeat(5,52px);gap:8px}.xf-mem.xf-mem-g .xf-carta{width:52px;height:66px;font-size:1.5rem}
 .xf-bomba{font-size:2rem}
 .xf-bol.treme{animation:xfTreme .35s}
@@ -721,6 +733,15 @@ body.cs-xf.cs-xf-claro .nav button[aria-current="page"]{color:var(--primary)}bod
 .xf-cl{display:flex;flex-direction:column;gap:12px;max-height:50vh;overflow:auto}
 .xf-c{display:flex;gap:10px;align-items:flex-start}.xf-c>div{flex:1;min-width:0}.xf-c b{font-size:.84rem}.xf-c p{margin:2px 0 0;word-wrap:break-word}
 .xf-cf{display:flex;gap:8px}.xf-cf .in{flex:1}.xf-cf .btn svg{width:18px;height:18px}
+.scrim.xf-scrim-com{background:transparent!important}
+.scrim.xf-scrim-com .sheet{background:linear-gradient(to top,rgba(0,0,0,.55),rgba(0,0,0,.25) 60%,transparent)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important;max-height:58vh;padding-top:14px!important;color:#fff}
+.scrim.xf-scrim-com .grab{background:rgba(255,255,255,.7)}
+.xf-scrim-com .xf-cl{max-height:42vh;gap:8px;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 28px);mask-image:linear-gradient(to bottom,transparent,#000 28px);padding-top:22px;flex-direction:column-reverse}
+.xf-scrim-com .xf-c{align-self:flex-start;max-width:88%;background:rgba(0,0,0,.42);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border-radius:18px;padding:6px 10px 6px 6px;gap:8px;align-items:center}
+.xf-scrim-com .xf-c b{color:#fff;opacity:.85;font-size:.78rem}.xf-scrim-com .xf-c p{color:#fff;font-size:.92rem;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.xf-scrim-com .xf-c .cs-ico-bt{color:#fff;width:28px;height:28px;flex:none}
+.xf-scrim-com .xf-cl>.muted{color:#fff;text-shadow:0 1px 3px #000;align-self:center}
+.xf-scrim-com .xf-cf .in{background:rgba(0,0,0,.45);color:#fff;border-color:rgba(255,255,255,.35)}.xf-scrim-com .xf-cf .in::placeholder{color:rgba(255,255,255,.75)}
 @media (min-width:900px){.xf{bottom:0}}
 `;
   document.head.appendChild(css);
