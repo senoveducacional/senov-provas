@@ -45,6 +45,11 @@ subprocess.run([os.path.join(os.path.abspath(NM), ".bin", "esbuild"), os.path.jo
 MODULOS = ("firebase-config.js", "social-extras.js", "social.js", "social-cripto.js", "social-midia.js", "social-chamada.js", "social-flash.js", "social-mais.js", "social-perto.js", "social-idade.js", "social-banco.js", "social-musica.js", "social-artista.js", "social-xflesh.js", "social-emoji.js", "social-app.js", "social-notas.js", "social-links.js", "social-recursos.js", "social-aovivo.js")
 for arq in MODULOS:
     shutil.copy(os.path.join(RAIZ, "app", arq), os.path.join(WWW, arq))
+# músicas próprias do FlashPapo ("Para começar"): geradas aqui, sem arquivos de áudio no repositório
+try:
+    subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "sons.py"), os.path.join(WWW, "sons")], check=True)
+except Exception as e:
+    print("AVISO: músicas não geradas:", e)
 # imagens das questões de exemplo (encarte do mercadinho, leitura do AEE)
 os.makedirs(os.path.join(WWW, "img", "q"), exist_ok=True)
 IMGS_Q = sorted(f for f in os.listdir(os.path.join(RAIZ, "app", "img-q")) if f.endswith(".webp"))
