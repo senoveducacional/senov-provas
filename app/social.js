@@ -1140,10 +1140,11 @@
       <button class="cs-fab" data-s="novo-post" aria-label="Nova publicação">${K.mais2}</button>`;
   }
   function sheetNovoPost() {
-    SO.postFig = null; (SO.postFotos || []).forEach(f => URL.revokeObjectURL(f.url)); SO.postFotos = []; SO.postPub = "todos"; SO.postArq = null; SO.postLive = false;
+    const volta = SO.postVolta; SO.postVolta = null;
+    SO.postFig = null; if (!volta) (SO.postFotos || []).forEach(f => URL.revokeObjectURL(f.url)); SO.postFotos = volta ? volta.fotos : []; SO.postPub = "todos"; SO.postArq = volta ? volta.arq : null; SO.postLive = false;
     EXT.compositorAbrir.forEach(f => { try { f(); } catch (e) { } });
     window.abrirSheet(`<div class="sheet-h"><h2>Nova publicação</h2></div>
-      <form class="stack" id="cs-f-post"><textarea class="in" id="cs-post-tx" maxlength="3000" rows="4" placeholder="Escreva para os colegas…"></textarea>
+      <form class="stack" id="cs-f-post"><textarea class="in" id="cs-post-tx" maxlength="3000" rows="4" placeholder="Escreva para os colegas…">${esc(SO.rascunhoPost || "")}</textarea>
       <div class="cs-pc-fotos" id="cs-pc-fotos"></div>
       <div id="cs-pc-arq"></div>
       <div class="cs-pc-bar">
@@ -1172,6 +1173,7 @@
       </div>
       <div class="cs-pc-prog" id="cs-pc-prog" hidden><i></i></div>
       <button class="btn primary cs-grande" id="cs-pc-ok">Publicar</button></form>`);
+    if (volta) { pintarFotosCompositor(); try { pintarArqCompositor(); } catch (e) { } }
   }
   function pintarFotosCompositor() {
     const el = $("#cs-pc-fotos"); if (!el) return;
@@ -1187,42 +1189,52 @@
     if (ofensivo(t)) return toast("Publicação não enviada: tem palavras ofensivas ou preconceituosas.");
     const para = SO.postPub === "escolher" ? marcadosPost() : null;
     if (para && !para.length) return toast("Marque quem vai ver a publicação.");
-    const ok = $("#cs-pc-ok"), prog = $("#cs-pc-prog");
-    if (ok.disabled) return; ok.disabled = true; ok.textContent = fotos.length ? "Preparando fotos…" : "Publicando…";
+    const ok = $("#cs-pc-ok");
+    if (ok.disabled) return; ok.disabled = true;
+    /* o que depende da janela de publicar (música escolhida etc.) é lido agora; depois a janela fecha
+       e o envio continua em segundo plano, com a barrinha embaixo — dá para usar o app enquanto isso */
+    const extraP = Object.assign({}, ...EXT.postDados.map(f => { try { return f(para) || {}; } catch (e) { return {}; } }));
+    SO.postFotos = []; SO.postArq = null; SO.postLive = false;
+    window.fecharSheet(); SO.feed = "todos"; if (SO.tab !== "mural") { SO.tab = "mural"; lembrarTab(); } pintar();
+    const M = EXT.midia, barra = M && M.barraEnvio ? M.barraEnvio("publicação") : () => { };
+    const fase = x => { if (barra.texto) barra.texto(x); };
+    if (fotos.length || arqP) toast("Publicando… pode continuar usando o app.");
     const col = para ? "postsPriv" : "posts", ref = fb.doc(C(col)), criados = [], imgs = []; let criadosArq = null;
     try {
       await SO.user.getIdToken(true).catch(() => { });
-      if (prog && fotos.length) prog.hidden = false;
+      barra(0.02);
       for (let i = 0; i < fotos.length; i++) {
         const r = await fotos[i].prep; const iid = ref.id + "_" + i;
-        if (ok) ok.textContent = `Enviando foto ${i + 1} de ${fotos.length}…`;
+        fase(`Enviando foto ${i + 1} de ${fotos.length}…`);
         const base = { dono: eu(), em: TS(), ...(para ? { para } : {}) };
         await fb.setDoc(D("postImgs", iid + "m"), { ...base, d: fb.Bytes.fromUint8Array(new Uint8Array(await r.m.arrayBuffer())) }); criados.push(iid + "m");
         if (r.f) { await fb.setDoc(D("postImgs", iid + "f"), { ...base, d: fb.Bytes.fromUint8Array(new Uint8Array(await r.f.arrayBuffer())) }); criados.push(iid + "f"); }
         MI_guardar(iid + "m", r.m); if (r.f) MI.cheia.set(iid + "f", r.f);
         imgs.push({ id: iid, w: r.w, h: r.h, t: r.t, f: !!r.f });
-        if (prog) prog.firstElementChild.style.width = Math.round((i + 1) / fotos.length * 100) + "%";
+        barra((i + 1) / (fotos.length + (arqP ? 1 : 0) + 0.2));
       }
       let arq = null;
       if (arqP) {
-        if (ok) ok.textContent = "Enviando arquivo…";
-        const r = await arqP.prep, M = EXT.midia;
-        const aid = await M.subir(null, r.blob, { nome: r.nome, tipo: r.tipo, extra: para ? { para } : {} }, f => { if (prog) { prog.hidden = false; prog.firstElementChild.style.width = Math.round(f * 100) + "%"; } }, "postArqs");
+        fase("Enviando arquivo…");
+        const r = await arqP.prep;
+        const aid = await M.subir(null, r.blob, { nome: r.nome, tipo: r.tipo, extra: para ? { para } : {} }, f => barra((fotos.length + f) / (fotos.length + 1.2)), "postArqs");
         criadosArq = aid; M.guardar("postArqs:" + aid, r.blob);
         arq = { id: aid, nome: r.nome, tipo: r.tipo, tamanho: r.blob.size, ...r.extra };
       }
       const aoVivo = live ? "FlashPapo-AoVivo-" + eu().slice(0, 6) + "-" + Math.random().toString(36).slice(2, 8) : null;
-      const extraP = Object.assign({}, ...EXT.postDados.map(f => { try { return f(para) || {}; } catch (e) { return {}; } }));
       /* link no texto: vai com a miniatura (só quando a publicação não tem fotos) */
-      if (!imgs.length && !arq && window.CS_LINK) { if (ok) ok.textContent = "Publicando…"; const lk = await CS_LINK.paraTexto(t, 3500).catch(() => null); if (lk) extraP.link = lk; }
+      fase("Publicando…");
+      if (!imgs.length && !arq && window.CS_LINK) { const lk = await CS_LINK.paraTexto(t, 3500).catch(() => null); if (lk) extraP.link = lk; }
       await fb.setDoc(ref, { ...extraP, autor: eu(), texto: t.slice(0, 3000), fig: null, em: TS(), curtidas: [], nComent: 0, ...(imgs.length ? { imgs } : {}), ...(para ? { para } : {}), ...(arq ? { arq } : {}), ...(aoVivo ? { aoVivo } : {}) });
       if (aoVivo) abrirAoVivo(aoVivo);
-      fotos.forEach(f => URL.revokeObjectURL(f.url)); SO.postFotos = []; SO.postArq = null; SO.postLive = false;
-      window.fecharSheet(); toast(para ? `Publicado só para ${para.length} pessoa${para.length === 1 ? "" : "s"}.` : "Publicado!"); SO.feed = "todos"; if (SO.tab !== "mural") { SO.tab = "mural"; lembrarTab(); } pintar();
+      fotos.forEach(f => URL.revokeObjectURL(f.url));
+      SO.rascunhoPost = ""; barra(null); toast(para ? `Publicado só para ${para.length} pessoa${para.length === 1 ? "" : "s"}.` : "Publicado!"); pintar();
     } catch (e) {
       criados.forEach(id => fb.deleteDoc(D("postImgs", id)).catch(() => { })); if (criadosArq && EXT.midia) EXT.midia.apagarArquivo(criadosArq, "postArqs");
-      if (ok) { ok.disabled = false; ok.textContent = "Publicar"; } if (prog) prog.hidden = true;
-      toast(e && e.msg ? e.msg : msgErro(e));
+      barra(null);
+      /* não perde nada: as fotos e o texto voltam para a janela de publicar */
+      SO.postVolta = { fotos, arq: arqP }; SO.rascunhoPost = t0;
+      toast("Não foi publicado: " + (e && e.msg ? e.msg : msgErro(e)) + " Abra “Publicar” para tentar de novo.");
     }
   }
 
