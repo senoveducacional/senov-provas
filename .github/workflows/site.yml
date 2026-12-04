@@ -29,7 +29,7 @@ jobs:
       - name: Montar o app
         run: |
           npm_config_onnxruntime_node_install_cuda=skip npm install --no-audit --no-fund
-          pip install --quiet pillow
+          pip install --quiet pillow numpy lameenc
           python3 tools/build.py node_modules
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
