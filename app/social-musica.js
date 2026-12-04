@@ -11,7 +11,7 @@
   const API = "https://api.openverse.org/v1/audio/";
   const LICENCAS = "by,by-sa,cc0,by-nc,by-nc-sa,pdm";
   let TRECHO = 30;
-  const CATS = [["FlashPapo", null], ["Em alta", "happy upbeat"], ["Alegre", "happy"], ["Calma", "calm relaxing"], ["Romântica", "romantic love"], ["Inspiradora", "inspiring"],
+  const CATS = [["Para começar", "__padrao"], ["FlashPapo", null], ["Em alta", "happy upbeat"], ["Alegre", "happy"], ["Calma", "calm relaxing"], ["Romântica", "romantic love"], ["Inspiradora", "inspiring"],
     ["Acústico", "acoustic guitar"], ["Piano", "piano"], ["Pop", "pop"], ["Infantil", "kids children"], ["Lo-fi", "lofi"], ["Festa", "dance party"], ["Brasil", "brazil samba bossa"]];
   const I = {
     nota: ic('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
@@ -22,8 +22,18 @@
     busca: ic('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
     cel: ic('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/>')
   };
+  /* músicas próprias do FlashPapo (feitas por tools/sons.py): vêm dentro do app, tocam sem internet e sem gastar dados.
+     O endereço guardado é o do site (funciona para quem vê pela web); no app toca o arquivo local. */
+  const SONS = "https://senoveducacional.github.io/senov-provas/sons/";
+  const PADRAO = [["sol-de-manha", "Sol de Manhã", "Alegre"], ["pulo-pulo", "Pulo Pulo", "Infantil"], ["pista-neon", "Pista Neon", "Festa"], ["cafe-lofi", "Café Lo-fi", "Lo-fi"],
+    ["gingado", "Gingado", "Brasil"], ["brisa-calma", "Brisa Calma", "Calma"], ["coracao-leve", "Coração Leve", "Romântica"], ["vou-chegar-la", "Vou Chegar Lá", "Inspiradora"]]
+    .map(([n, t, g], i) => ({ id: "fp-" + n, fonte: "openverse", padrao: true, titulo: t, artista: "FlashPapo · " + g, url: SONS + n + ".mp3", dur: 32, lic: "cc0", link: "https://senoveducacional.github.io/senov-provas/", cor: i }));
+  const CORES = [["#F59E0B", "#EF4444"], ["#22C55E", "#06B6D4"], ["#8B5CF6", "#EC4899"], ["#78716C", "#A16207"], ["#16A34A", "#FACC15"], ["#38BDF8", "#6366F1"], ["#F472B6", "#E11D48"], ["#F97316", "#7C3AED"]];
+  const ehPadrao = u => typeof u === "string" && u.startsWith(SONS);
+  const urlLocal = u => ehPadrao(u) ? "sons/" + u.slice(SONS.length).replace(/[^a-z0-9.-]/g, "") : u;
+  X.urlLocalMusica = urlLocal; X.musicaPadrao = ehPadrao;
   const temChatMil = () => !!X.musicasChatMil && !MU.soLivre;
-  const MU = { sel: null, cat: 1, cb: null, soLivre: true, titulo: "", trecho: 30, busca: "", lista: null, carregando: false, erro: "", escolhida: null, inicio: 0, tocandoId: null, audio: null, timer: null };
+  const MU = { sel: null, cat: 0, cb: null, soLivre: true, titulo: "", trecho: 30, busca: "", lista: null, carregando: false, erro: "", escolhida: null, inicio: 0, tocandoId: null, audio: null, timer: null };
   const lerLS = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   const gravarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
   const mmss = s => { s = Math.max(0, Math.round(+s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -39,6 +49,7 @@
     if (MU.tocandoId === id) return parar();
     parar();
     if (!MU.audio) { MU.audio = new Audio(); MU.audio.preload = "auto"; MU.audio.addEventListener("ended", parar); MU.audio.addEventListener("error", () => { if (MU.tocandoId) { toast("Não deu para tocar esta música agora."); parar(); } }); }
+    url = urlLocal(url);
     const a = MU.audio; MU.tocandoId = id; marcarTocando();
     const comecar = () => { try { a.currentTime = inicio || 0; } catch (e) { } a.play().catch(() => { if (MU.tocandoId === id) parar(); }); };
     if (a.src !== url) { a.src = url; a.addEventListener("loadedmetadata", comecar, { once: true }); a.load(); } else comecar();
@@ -76,6 +87,9 @@
 
   /* ---------- escolher a música (tela própria, por cima da janela de publicar) ---------- */
   async function buscar() {
+    const qb = MU.busca.trim().toLowerCase();
+    if (!qb && CATS[MU.cat][1] === "__padrao") { MU.lista = PADRAO.slice(); MU.erro = ""; MU.carregando = false; return pintarLista(); }
+    const pd = qb ? PADRAO.filter(m => (m.titulo + " " + m.artista).toLowerCase().includes(qb)) : [];
     const ehCM = !MU.busca.trim() && CATS[MU.cat][1] === null;
     let cm = [];
     if (temChatMil() && (ehCM || MU.busca.trim())) {
@@ -85,6 +99,7 @@
     }
     const q = MU.busca.trim() || CATS[MU.cat][1], k = "cs.mus." + q.toLowerCase();
     const c = lerLS(k, null);
+    cm = [...pd, ...cm];
     if (c && Date.now() - c.em < 12 * 3600e3) { MU.lista = [...cm, ...c.r]; MU.erro = ""; MU.carregando = false; return pintarLista(); }
     MU.carregando = true; MU.erro = ""; pintarLista();
     try {
@@ -101,15 +116,14 @@
   function abrir(op) {
     fechar();
     op = op || {}; MU.cb = op.cb || null; MU.soLivre = !op.cb; MU.titulo = op.titulo || "Música para a foto"; TRECHO = op.trecho || 30;
-    if (!temChatMil() && CATS[MU.cat][1] === null) MU.cat = 1;
-    if (op.cb && temChatMil() && !MU.busca) MU.cat = 0;
+    if (!MU.busca) MU.cat = 0;
     const el = document.createElement("div"); el.id = "cs-mus"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Escolher música");
     el.innerHTML = `<header class="cs-mus-h"><button class="cs-ico-bt" data-s="mus-fechar" aria-label="Fechar">${I.voltar}</button><b>${esc(MU.titulo)}</b></header>
       <form class="cs-mus-busca" id="mus-f"><span>${I.busca}</span><input class="in" id="mus-q" type="search" placeholder="Buscar música ou artista" enterkeyhint="search" value="${esc(MU.busca)}"></form>
       <div class="cs-mus-cats">${MU.cb ? `<button type="button" class="cs-mus-loc" data-s="mus-local">${I.cel}Do celular</button>` : ""}${CATS.map(([n, q], i) => q === null && !temChatMil() ? "" : `<button type="button" data-s="mus-cat" data-v="${i}" aria-pressed="${!MU.busca && MU.cat === i}">${esc(n)}</button>`).join("")}</div>
       <div class="cs-mus-lista" id="mus-lista"></div>
       <div class="cs-mus-trecho" id="mus-trecho" hidden></div>
-      <p class="cs-mus-cred">FlashPapo: faixas de artistas independentes · Livres: Creative Commons (Openverse)</p>`;
+      <p class="cs-mus-cred">Para começar: músicas do FlashPapo, livres · FlashPapo: artistas independentes · Livres: Creative Commons (Openverse)</p>`;
     document.body.appendChild(el); document.body.classList.add("cs-mus-aberta");
     try { history.pushState({ mus: 1 }, ""); } catch (e) { }
     buscar();
@@ -132,7 +146,8 @@
         <button type="button" class="cs-mus-esc" data-s="mus-escolher" data-v="${i}"><b>${esc(m.titulo)}</b><small>${m.fonte === "chatmil" ? `<span class="cs-mus-cm">FlashPapo</span>` : ""}${esc(m.artista)} · ${mmss(m.dur)}</small></button></div>`).join("")
         : (MU.erro ? "" : `<div class="cs-mus-vazio"><b>Nenhuma música encontrada</b><span class="small muted">Tente outra palavra.</span></div>`));
   }
-  const capa = m => m.fonte === "chatmil" && X.capaMusica ? X.capaMusica(m, "cs-mus-img")
+  const capa = m => m.padrao ? `<span class="cs-mus-img cs-mus-pd" style="background:linear-gradient(135deg,${CORES[m.cor % 8][0]},${CORES[m.cor % 8][1]})">${I.nota}</span>`
+    : m.fonte === "chatmil" && X.capaMusica ? X.capaMusica(m, "cs-mus-img")
     : m.capa && /^https:\/\//.test(m.capa) ? `<img class="cs-mus-img" src="${esc(m.capa)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
   /* faixa do FlashPapo: o áudio vem em partes; resolve o endereço antes de tocar */
   async function urlDe(m) { if (m.fonte !== "chatmil") return m.url; try { return await X.urlMusica(m); } catch (e) { toast("Não deu para tocar agora."); return null; } }
@@ -217,6 +232,7 @@
 .cs-mus-item .cs-mus-bt{background:var(--surface-2);color:var(--ink)}.cs-mus-item.on .cs-mus-bt{background:var(--primary);color:var(--primary-ink,#fff)}
 .cs-mus-capa{position:relative;width:52px!important;height:52px!important;border-radius:12px!important;overflow:hidden;padding:0}
 .cs-mus-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}
+.cs-mus-pd{display:grid;place-items:center;color:rgba(255,255,255,.35)}.cs-mus-pd svg{width:30px;height:30px}
 .cs-mus-capa>i{position:relative;z-index:1;width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center}.cs-mus-capa>i svg{width:14px;height:14px}
 .cs-mus-cm{display:inline-block;font-size:.66rem;font-weight:800;color:#fff;background:linear-gradient(90deg,#EC4899,#8B5CF6);border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .cs-mus-esc{flex:1;min-width:0;border:0;background:none;text-align:left;font:inherit;color:var(--ink);display:flex;flex-direction:column;cursor:pointer;padding:4px 0}
