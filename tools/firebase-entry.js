@@ -9,7 +9,7 @@ export {
 } from "firebase/auth";
 export {
   initializeFirestore, persistentLocalCache, persistentSingleTabManager, persistentMultipleTabManager, memoryLocalCache,
-  doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot,
+  doc, collection, getDoc, getDocFromServer, getDocs, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot,
   query, where, orderBy, limit, limitToLast, startAt, endAt, writeBatch, runTransaction,
   serverTimestamp, arrayUnion, arrayRemove, increment, deleteField, getCountFromServer, Timestamp, Bytes, connectFirestoreEmulator
 } from "firebase/firestore";
