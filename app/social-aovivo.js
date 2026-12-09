@@ -30,7 +30,7 @@
     LV.unAtivos = fb.onSnapshot(fb.query(C("lives"), fb.where("ativo", "==", true)), s => {
       const agora = Date.now();
       LV.ativos = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(l => !l.em || agora - A.ms(l.em) < 6 * 3600e3)
-        .filter(l => !SO.bloqueados || !SO.bloqueados.has(l.dono)).sort((a, b) => A.ms(b.em) - A.ms(a.em)).slice(0, 12);
+        .filter(l => (!SO.bloqueados || !SO.bloqueados.has(l.dono)) && !(window.CS_MOD && CS_MOD.esconder("live", l.id, l.dono))).sort((a, b) => A.ms(b.em) - A.ms(a.em)).slice(0, 12);
       pintarFaixa();
     }, () => { });
   }
