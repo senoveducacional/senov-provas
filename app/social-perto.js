@@ -73,6 +73,8 @@
     return cid ? cid + (uf ? ", " + uf : "") : "";
   }
   async function salvarLocal(la, lo, cid) {
+    /* ECA Digital: localização de menores de 18 anos não é compartilhada */
+    if (SO.eu && SO.eu.menor) return;
     la = arred(la); lo = arred(lo);
     if (!cid) cid = await nomeCidade(la, lo).catch(() => "");
     const loc = { la, lo, g2: gh(la, lo, 2), g3: gh(la, lo, 3), g4: gh(la, lo, 4), cid: String(cid || "").slice(0, 80), em: TS() };
