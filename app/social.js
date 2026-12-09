@@ -1134,7 +1134,7 @@
       </div></article>`}`;
   }
   function postsVisiveis() {
-    return SO.posts.filter(p => !SO.bloqueados.has(p.autor) && (SO.feed !== "seguindo" || p.autor === eu() || SO.seguindo.has(p.autor))
+    return SO.posts.filter(p => !SO.bloqueados.has(p.autor) && !(window.CS_MOD && CS_MOD.esconder("publicacao", p.id, p.autor)) && (SO.feed !== "seguindo" || p.autor === eu() || SO.seguindo.has(p.autor))
       && EXT.muralFiltro.every(f => { try { return f(p, SO.feed) !== false; } catch (e) { return true; } }));
   }
   function vMural() {
@@ -1396,7 +1396,7 @@
 
   function vPost(id) {
     const p = SO.posts.find(x => x.id === id);
-    const cs = (SO.coments[id] || []).filter(c => !SO.bloqueados.has(c.autor));
+    const cs = (SO.coments[id] || []).filter(c => !SO.bloqueados.has(c.autor) && !(window.CS_MOD && CS_MOD.esconder("comentario", c.id, c.autor)));
     return `<header class="cs-chat-h"><button class="cs-ico-bt" data-s="voltar" aria-label="Voltar">${K.back}</button><b>Publicação</b></header>
       <div class="cs-pag stack">${p ? htmlPost(p, true) : `<div class="empty"><b>Esta publicação foi apagada.</b></div>`}
       ${p ? `<h2 class="cs-sec">Comentários</h2>
@@ -1590,6 +1590,8 @@
       const mm = d.tipo === "mensagem" && d.chat ? (SO.msgs[d.chat] || []).find(x => x.id === d.id) : null;
       const conteudo = mm ? (mm.texto || (mm.arquivo && "[arquivo] " + mm.arquivo.nome) || (mm.fig && "[figurinha]") || "").slice(0, 2000) : "";
       await fb.addDoc(C("denuncias"), { autor: eu(), tipo: d.tipo || "", alvo: d.uid || "", id: d.id || "", chat: d.chat || "", post: d.post || "", motivo: MOTIVOS[i], grave: i <= MOTIVO_GRAVE, criancas: i === 0, estado: "nova", detalhes: $("#cs-den-tx").value.trim().slice(0, 500), ...(conteudo ? { conteudo } : {}), em: TS() });
+      /* soma os pontos (com o peso de quem denunciou) para a moderação automática */
+      if (window.CS_MOD) CS_MOD.pontuar(d, MOTIVOS[i]).catch(e => console.warn("pontos", e));
       window.fecharSheet(); toast("Denúncia enviada. Obrigado por ajudar a manter o FlashPapo seguro.");
       /* crianças em risco: além do FlashPapo, os canais oficiais */
       if (i === 0) window.abrirSheet(`<div class="sheet-h"><h2>Denúncia recebida</h2></div>
