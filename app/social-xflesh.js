@@ -338,6 +338,16 @@
     if (id.startsWith("art-")) return;
     const x = itemPorId(id); if (!x) return;
     XF.ativo = id;
+    /* ECA Digital: para menores, um ponto de parada a cada 10 vídeos (precisa tocar para continuar) */
+    if (SO.eu && SO.eu.menor && !XF.fixo) {
+      XF.vistosSessao = (XF.vistosSessao || 0) + 1;
+      if (XF.vistosSessao % 10 === 0) {
+        setTimeout(() => { pararAtual(); XF.ativo = null; window.abrirSheet(`<div class="sheet-h"><h2>😌 Hora de uma pausa?</h2></div>
+          <p class="cs-just">Você já viu ${XF.vistosSessao} vídeos. Que tal descansar um pouco os olhos?</p>
+          <button class="btn primary cs-grande" data-s="xf-pausa-sair">Sair do MyFlash</button><button class="btn ghost" data-s="xf-pausa-seguir">Continuar assistindo</button>`); }, 50);
+        return;
+      }
+    }
     const n = XF.el.querySelector(`[data-id="${CSS.escape(id)}"]`), box = n && n.querySelector(".xf-midia");
     verCurtida(x);
     try {
@@ -518,6 +528,8 @@
     "xf-criar-fl": () => { window.fecharSheet(); if (X.criarFlash) X.criarFlash(); },
     "xf-curtir": el => curtir(el.dataset.id),
     "xf-coment": el => sheetComent(el.dataset.id),
+    "xf-pausa-sair": () => { window.fecharSheet(); SO.tab = "conversas"; A.lembrarTab(); pintar(); },
+    "xf-pausa-seguir": () => { window.fecharSheet(); const f = XF.el && XF.el.querySelector("#xf-feed"), n = f && [...f.querySelectorAll(".xf-it")].find(n => Math.abs(n.offsetTop - f.scrollTop) < 40); if (n) ativar(n.dataset.id); },
     "xf-com-apagar": async el => {
       const id = el.dataset.id, x = itemPorId(id);
       try { const b = fb.writeBatch(A.db); b.delete(D("xflesh", id, "coments", el.dataset.v)); b.update(D("xflesh", id), { nComent: fb.increment(-1) }); await b.commit(); if (x) { x.nComent = Math.max(0, (x.nComent || 0) - 1); atualizarItem(x); } sheetComent(id); }
