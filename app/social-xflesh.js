@@ -72,7 +72,7 @@
           novos = [...meus, ...resto];
         }
       }
-      novos = novos.filter(x => !SO.bloqueados.has(x.dono));
+      novos = novos.filter(x => !SO.bloqueados.has(x.dono) && !(window.CS_MOD && CS_MOD.esconder("xflesh", x.id, x.dono)));
       const ids = new Set(atual.map(x => x.id));
       XF[modo] = antes ? [...atual, ...novos.filter(x => !ids.has(x.id))] : novos;
       XF.em = Date.now();
@@ -473,7 +473,7 @@
     }
     try {
       const s = await fb.getDocs(fb.query(C("xflesh", id, "coments"), fb.orderBy("em", "desc"), fb.limit(80)));
-      const l = s.docs.map(d => ({ id: d.id, ...A.dadosDe(d) })).filter(c => !SO.bloqueados.has(c.autor));
+      const l = s.docs.map(d => ({ id: d.id, ...A.dadosDe(d) })).filter(c => !SO.bloqueados.has(c.autor) && !(window.CS_MOD && CS_MOD.esconder("comentario", c.id, c.autor)));
       const el = $("#xf-cl"); if (!el) return;
       el.innerHTML = l.length ? l.map(c => { const p = P(c.autor); return `<div class="xf-c">${av(p, 34, c.autor)}<div><b>@${esc(p.usuario || p.nome || "")}</b><p>${esc(c.texto)}</p></div>${c.autor === eu() || x.dono === eu() ? `<button class="cs-ico-bt" data-s="xf-com-apagar" data-id="${esc(id)}" data-v="${esc(c.id)}" aria-label="Apagar">${I.x}</button>` : ""}</div>`; }).join("") : `<p class="muted cs-centro">Seja o primeiro a comentar.</p>`;
     } catch (e) { const el = $("#xf-cl"); if (el) el.innerHTML = `<p class="muted cs-centro">${esc(msgErro(e))}</p>`; }
@@ -539,7 +539,8 @@
       const x = itemPorId(el.dataset.id); if (!x) return;
       window.abrirSheet(`<div class="sheet-h"><h2>Compartilhar</h2></div><div class="cs-menu">
         <button data-s="xf-c-conversa" data-id="${esc(x.id)}">${K.chat}<span><b>Enviar em uma conversa</b></span></button>
-        <button data-s="xf-c-fora" data-id="${esc(x.id)}">${K.share}<span><b>Outros apps</b></span></button></div>`);
+        <button data-s="xf-c-fora" data-id="${esc(x.id)}">${K.share}<span><b>Outros apps</b></span></button>
+        ${x.dono !== eu() ? `<button class="perigo" data-s="denunciar" data-tipo="xflesh" data-uid="${esc(x.dono)}" data-id="${esc(x.id)}">${K.flag}<span><b>Denunciar</b></span></button>` : ""}</div>`);
     },
     "xf-c-conversa": el => { const x = itemPorId(el.dataset.id); window.fecharSheet(); if (!x) return; contarCompart(x.id); if (X.escolherConversa) X.escolherConversa(textoXF(x)); },
     "xf-c-fora": async el => {
