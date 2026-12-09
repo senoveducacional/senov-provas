@@ -514,7 +514,14 @@
       privMsg: (antigo && antigo.privMsg) || "todos", inst: inst(SO.user), atualizadoEm: TS()
     };
     if (!antigo) dados.criadoEm = TS();
-    if (novo.nasc) { const id = idadeDe(novo.nasc); if (id != null) { dados.aniver = novo.nasc.slice(5); dados.menor = id < 18; if (!antigo && id < 18) dados.privMsg = "seguindo"; } }
+    if (novo.nasc) {
+      const id = idadeDe(novo.nasc);
+      if (id != null) {
+        dados.aniver = novo.nasc.slice(5); dados.menor = id < 18; dados.idadeOk = true; if (!antigo && id < 18) dados.privMsg = "seguindo";
+        /* ECA Digital: até 15 anos a conta fica vinculada a um responsável (supervisão), até completar 16 */
+        if (id < 16) { const [a, m, d] = novo.nasc.split("-").map(Number); dados.sup = true; dados.vira16 = fb.Timestamp.fromDate(new Date(a + 16, m - 1, d)); }
+      }
+    }
     if (dados.inst) await SO.user.getIdToken(true).catch(() => { });
     const b = fb.writeBatch(db);
     const pf = (antigo && antigo.privFoto) || "todos";
@@ -535,7 +542,12 @@
     if (id == null) return erro("Informe a data de nascimento.");
     if (id < 13) return erro("O FlashPapo é para maiores de 13 anos.");
     ocupar("Salvando…");
-    try { await salvarPerfil(c); SO.tab = "xflesh"; lembrarTab(); toast("Bem-vindo(a) ao FlashPapo!"); pintar(); }
+    try {
+      await salvarPerfil(c);
+      /* aceite dos termos (marcado no cadastro) fica registrado com a versão */
+      if (window.CS_LEGAL) await CS_LEGAL.registrarAceite("cadastro").catch(() => { });
+      SO.tab = "xflesh"; lembrarTab(); toast("Bem-vindo(a) ao FlashPapo!"); pintar();
+    }
     catch (e) { erro(e.msg || msgErro(e)); }
   }
 
@@ -1559,22 +1571,32 @@
     else b.delete(D("users", eu(), "bloqueados", uid));
     try { await b.commit(); window.fecharSheet(); toast(sim ? "Pessoa bloqueada." : "Pessoa desbloqueada."); } catch (e) { toast(msgErro(e)); }
   }
-  const MOTIVOS = ["Linguagem ofensiva ou preconceito", "Assédio, ameaça ou intimidação", "Conteúdo impróprio", "Golpe, spam ou perfil falso", "Outro motivo"];
+  /* motivos: os graves (ECA Digital e lista do STF) vêm primeiro e têm prioridade na moderação */
+  const MOTIVOS = ["Exploração, abuso ou aliciamento de criança ou adolescente", "Incentivo a suicídio ou automutilação", "Discriminação ou discurso de ódio",
+    "Violência contra a mulher, ameaça ou assédio", "Terrorismo ou ataque à democracia", "Tráfico de pessoas, drogas ou armas",
+    "Golpe, spam ou perfil falso", "Conteúdo impróprio ou nudez", "Linguagem ofensiva", "Dados pessoais expostos", "Outro motivo"];
+  const MOTIVO_GRAVE = 5, MOTIVO_OUTRO = MOTIVOS.length - 1;
   function sheetDenuncia(d) {
     SO.den = d;
     window.abrirSheet(`<div class="sheet-h"><h2>Denunciar</h2></div>
-      <form class="stack" id="cs-f-den">${MOTIVOS.map((m, i) => `<label class="cs-radio"><input type="radio" name="motivo" value="${i}" ${i === 0 ? "checked" : ""}><span>${m}</span></label>`).join("")}
+      <form class="stack" id="cs-f-den">${MOTIVOS.map((m, i) => `<label class="cs-radio"><input type="radio" name="motivo" value="${i}" ${i === MOTIVO_OUTRO ? "checked" : ""}><span>${m}</span></label>`).join("")}
       <textarea class="in" id="cs-den-tx" rows="2" maxlength="500" placeholder="Detalhes (opcional)"></textarea>
       <button class="btn primary cs-grande">Enviar denúncia</button></form>`);
   }
   async function enviarDenuncia() {
-    const i = +(document.querySelector('input[name="motivo"]:checked') || { value: 4 }).value;
+    const i = +(document.querySelector('input[name="motivo"]:checked') || { value: MOTIVO_OUTRO }).value;
     const d = SO.den || {};
     try {
       const mm = d.tipo === "mensagem" && d.chat ? (SO.msgs[d.chat] || []).find(x => x.id === d.id) : null;
       const conteudo = mm ? (mm.texto || (mm.arquivo && "[arquivo] " + mm.arquivo.nome) || (mm.fig && "[figurinha]") || "").slice(0, 2000) : "";
-      await fb.addDoc(C("denuncias"), { autor: eu(), tipo: d.tipo || "", alvo: d.uid || "", id: d.id || "", chat: d.chat || "", post: d.post || "", motivo: MOTIVOS[i], detalhes: $("#cs-den-tx").value.trim().slice(0, 500), ...(conteudo ? { conteudo } : {}), em: TS() });
+      await fb.addDoc(C("denuncias"), { autor: eu(), tipo: d.tipo || "", alvo: d.uid || "", id: d.id || "", chat: d.chat || "", post: d.post || "", motivo: MOTIVOS[i], grave: i <= MOTIVO_GRAVE, criancas: i === 0, estado: "nova", detalhes: $("#cs-den-tx").value.trim().slice(0, 500), ...(conteudo ? { conteudo } : {}), em: TS() });
       window.fecharSheet(); toast("Denúncia enviada. Obrigado por ajudar a manter o FlashPapo seguro.");
+      /* crianças em risco: além do FlashPapo, os canais oficiais */
+      if (i === 0) window.abrirSheet(`<div class="sheet-h"><h2>Denúncia recebida</h2></div>
+        <p class="cs-just">O conteúdo será analisado com prioridade e, se confirmado, removido e comunicado às autoridades. Você também pode denunciar diretamente:</p>
+        <div class="cs-menu"><button data-s="link" data-v="https://new.safernet.org.br/denuncie">${K.shield}<span><b>SaferNet Brasil</b><small>Denúncia anônima de crimes contra crianças na internet</small></span></button>
+        <button data-s="fechar">${K.info}<span><b>Disque 100</b><small>Direitos Humanos, 24 horas, gratuito</small></span></button>
+        <button data-s="fechar">${K.info}<span><b>Polícia (190)</b><small>Em caso de perigo imediato</small></span></button></div>`);
     } catch (e) { toast(msgErro(e)); }
   }
 
@@ -1723,7 +1745,7 @@
     <li>Não publicar dados pessoais de outras pessoas, conteúdo impróprio, golpes, apostas ou links falsos (são bloqueados antes do envio).</li>
     <li>Publicar no MyFlash, no Mural e na Central do Artista só o que é seu ou o que você tem direito de usar.</li>
     <li>Contas com várias denúncias são suspensas automaticamente e podem pedir revisão ao Suporte.</li></ul>
-    <p class="cs-just"><b>Menores de 18 anos.</b> Contas de 13 a 17 anos ficam protegidas: só recebem mensagens de quem seguem e não acessam Conexões. Conexões exige confirmação de maioridade, feita no próprio celular.</p>
+    <p class="cs-just"><b>Menores de 18 anos.</b> Contas de 13 a 17 anos ficam protegidas: só recebem mensagens de quem seguem e não acessam Conexões. De 13 a 15 anos, a conta é vinculada a um responsável (ECA Digital). Conexões exige confirmação de maioridade, feita no próprio celular.</p>
     <p class="cs-just"><b>Privacidade.</b> O FlashPapo segue a <b>Lei Geral de Proteção de Dados</b> (LGPD, Lei 13.709/2018), o <b>Marco Civil da Internet</b> (Lei 12.965/2014), o <b>Estatuto da Criança e do Adolescente</b> (ECA, Lei 8.069/1990) e o <b>ECA Digital</b> (Lei 15.211/2025). Pela LGPD, você pode pedir informações, correção e exclusão dos seus dados, e excluir a sua conta a qualquer momento em Configurações.</p>
     <p class="cs-just"><b>Professores.</b> Recursos de provas e aulas ficam disponíveis para quem informa o código INEP da escola; as questões seguem o termo de compartilhamento próprio.</p>`;
   function sheetExcluir() {
@@ -1860,6 +1882,7 @@
       else if (d.tipo === "perfil") { setTimeout(() => abrirTela({ v: "perfil", id: d.id }), 200); }
       else if (d.tipo === "sos" && window.CS_SOS) { CS_SOS.link(d.id); }
       else if (d.tipo === "partilha") { setTimeout(() => sheetPartilha(d.id), 300); }
+      else if ((d.tipo === "oficial" || d.tipo === "vinculo") && window.CS_LEGAL) { setTimeout(() => CS_LEGAL.abrirNotificacao(d.tipo, d.id), 300); }
     };
     if (N && N.aviso) { try { N.addListener("aviso", abrirAviso); } catch (e) { } EXT.aoTrocarUsuario.push(u => { if (u) setTimeout(() => N.aviso().then(abrirAviso).catch(() => { }), 1800); }); }
   }
@@ -2000,7 +2023,7 @@
     switch (s) {
       case "ir": SO.tela = v; SO.erro = ""; pintar(); window.scrollTo(0, 0); break;
       case "ver-senha": { const inp = el.parentElement.querySelector("input"); const ver = inp.type === "password"; inp.type = ver ? "text" : "password"; SO.cad.verSenha = ver; el.innerHTML = ver ? K.olhoX : K.olho; el.setAttribute("aria-label", ver ? "Esconder senha" : "Mostrar senha"); break; }
-      case "termos": window.abrirSheet(`<div class="sheet-h"><h2>Termos de uso e privacidade</h2></div>${TXT_TERMOS}<button class="btn primary" data-s="fechar">Concordo</button>`); break;
+      case "termos": if (window.CS_LEGAL) CS_LEGAL.verTermos(); else window.abrirSheet(`<div class="sheet-h"><h2>Termos de uso e privacidade</h2></div>${TXT_TERMOS}<button class="btn primary" data-s="fechar">Ok</button>`); break;
       case "dicas": window.abrirSheet(`<div class="sheet-h"><h2>Dicas de segurança</h2></div>${TXT_DICAS}<button class="btn primary" data-s="fechar">Ok</button>`); break;
       case "fechar": window.fecharSheet(); break;
       case "link": ev.preventDefault(); abrirLink(v); break;
