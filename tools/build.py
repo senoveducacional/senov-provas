@@ -42,9 +42,11 @@ subprocess.run([os.path.join(os.path.abspath(NM), ".bin", "esbuild"), os.path.jo
                 "--format=iife", "--global-name=FB", "--target=es2019", "--legal-comments=none",
                 "--outfile=" + os.path.join(WWW, "vendor", "firebase.js")], check=True, cwd=RAIZ)
 # módulos da rede social (só na versão aplicativo; no claude.ai o app segue sem eles)
-MODULOS = ("firebase-config.js", "social-extras.js", "social.js", "social-cripto.js", "social-midia.js", "social-chamada.js", "social-flash.js", "social-mais.js", "social-perto.js", "social-idade.js", "social-banco.js", "social-musica.js", "social-artista.js", "social-xflesh.js", "social-emoji.js", "social-app.js", "social-notas.js", "social-links.js", "social-recursos.js", "social-aovivo.js")
+MODULOS = ("firebase-config.js", "social-extras.js", "social.js", "social-cripto.js", "social-midia.js", "social-chamada.js", "social-flash.js", "social-mais.js", "social-perto.js", "social-idade.js", "social-banco.js", "social-musica.js", "social-artista.js", "social-xflesh.js", "social-emoji.js", "social-app.js", "social-notas.js", "social-links.js", "social-recursos.js", "social-aovivo.js", "social-legal.js")
 for arq in MODULOS:
     shutil.copy(os.path.join(RAIZ, "app", arq), os.path.join(WWW, arq))
+# Termos de Uso e Privacidade: página pública (link para a loja) e lida dentro do app
+shutil.copy(os.path.join(RAIZ, "app", "termos.html"), os.path.join(WWW, "termos.html"))
 # músicas próprias do FlashPapo ("Para começar"): geradas aqui, sem arquivos de áudio no repositório
 try:
     subprocess.run([sys.executable, os.path.join(RAIZ, "tools", "sons.py"), os.path.join(WWW, "sons")], check=True)
@@ -207,7 +209,7 @@ json.dump(manifest, open(os.path.join(WWW, "manifest.webmanifest"), "w", encodin
 
 # ---------- service worker (funciona offline) ----------
 arquivos = ["./", "index.html", "local.js", "fonts.css", "manifest.webmanifest", "vendor/jspdf.umd.min.js", "vendor/capacitor.js",
-            "vendor/firebase.js", *MODULOS, *("img/q/" + f for f in IMGS_Q),
+            "vendor/firebase.js", "termos.html", *MODULOS, *("img/q/" + f for f in IMGS_Q),
             "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/favicon-32.png", "icons/apple-touch-icon.png"]
 arquivos += ["fonts/" + f for f in sorted(os.listdir(os.path.join(WWW, "fonts")))]
 sw = f"""/* FlashPapo — service worker: guarda o app no aparelho para abrir sem internet */
