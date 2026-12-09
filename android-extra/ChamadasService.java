@@ -45,7 +45,7 @@ public class ChamadasService extends Service {
     static final String APP_ID = "1:707582906445:web:227de759c2b159edd80c04";
     static final String PROJETO = "chatmil-56408";
 
-    private ListenerRegistration reg, regChats, regSeg;
+    private ListenerRegistration reg, regChats, regSeg, regOficiais, regVinc;
     private String uidOuvindo;
     private final Set<String> tocando = new HashSet<>();
     private final Set<String> jaTratadas = new HashSet<>();
@@ -172,7 +172,56 @@ public class ChamadasService extends Service {
         });
     }
 
-    /* notificações só de mensagens e de chamadas (seguidores, curtidas etc. ficam só dentro do app) */
+    /* notificações só de mensagens e de chamadas (seguidores, curtidas etc. ficam só dentro do app),
+       mais os avisos oficiais importantes do FlashPapo (segurança, termos) e pedidos de responsável (ECA Digital) */
+    private void ouvirOficiais(final String uid) {
+        if (regOficiais != null) { try { regOficiais.remove(); } catch (Exception e) { } }
+        final FirebaseFirestore db = FirebaseFirestore.getInstance(app(this));
+        db.collection("users").document(uid).get().addOnCompleteListener(t -> {
+            final boolean menor = t.isSuccessful() && t.getResult() != null && Boolean.TRUE.equals(t.getResult().getBoolean("menor"));
+            regOficiais = db.collection("avisos").orderBy("em", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(5).addSnapshotListener((snap, erro) -> {
+                if (erro != null || snap == null) return;
+                SharedPreferences p = prefs(this);
+                long ult = p.getLong("of_ult_" + uid, -1), maior = ult;
+                for (DocumentSnapshot d : snap.getDocuments()) {
+                    Timestamp ts = d.getTimestamp("em"); if (ts == null) continue;
+                    long em = ts.toDate().getTime();
+                    if (em > maior) maior = em;
+                    /* primeira vez neste aparelho: só marca, sem avisar os antigos */
+                    if (ult < 0 || em <= ult) continue;
+                    if (!Boolean.TRUE.equals(d.getBoolean("importante"))) continue;
+                    String pub = d.getString("publico");
+                    if ("menores".equals(pub) && !menor) continue;
+                    if ("adultos".equals(pub) && menor) continue;
+                    if ("responsaveis".equals(pub)) continue;
+                    if (MainActivity.visivel || System.currentTimeMillis() - em > 3 * 24 * 3600 * 1000L) continue;
+                    String tit = d.getString("titulo"), tx = d.getString("texto");
+                    avisar("o" + d.getId(), "FlashPapo · " + (tit == null ? "Aviso" : tit), tx == null ? "" : tx, abrirAviso("oficial", d.getId()), NotificationCompat.CATEGORY_RECOMMENDATION);
+                }
+                if (maior != ult) p.edit().putLong("of_ult_" + uid, maior).apply();
+            });
+        });
+    }
+    private void ouvirVinculos(final String uid) {
+        if (regVinc != null) { try { regVinc.remove(); } catch (Exception e) { } }
+        regVinc = FirebaseFirestore.getInstance(app(this)).collection("vinculos").whereEqualTo("responsavel", uid).addSnapshotListener((snap, erro) -> {
+            if (erro != null || snap == null) return;
+            SharedPreferences p = prefs(this); SharedPreferences.Editor ed = p.edit();
+            for (DocumentSnapshot d : snap.getDocuments()) {
+                if (!"pendente".equals(d.getString("estado"))) continue;
+                Timestamp ts = d.getTimestamp("em"); if (ts == null) continue;
+                long em = ts.toDate().getTime();
+                String k = "vi_" + d.getId();
+                if (p.getLong(k, -1) >= em) continue;
+                ed.putLong(k, em);
+                if (MainActivity.visivel) continue;
+                String u = d.getString("usuarioMenor");
+                avisar("v" + d.getId(), "Pedido de responsável", "@" + (u == null ? "" : u) + " pediu para você ser o responsável no FlashPapo", abrirAviso("vinculo", d.getId()), NotificationCompat.CATEGORY_SOCIAL);
+            }
+            ed.apply();
+        });
+    }
+
 
     @Override
     public void onCreate() {
@@ -208,7 +257,7 @@ public class ChamadasService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (reg == null || !u.getUid().equals(uidOuvindo)) { ouvir(u.getUid()); ouvirMensagens(u.getUid()); }
+        if (reg == null || !u.getUid().equals(uidOuvindo)) { ouvir(u.getUid()); ouvirMensagens(u.getUid()); ouvirOficiais(u.getUid()); ouvirVinculos(u.getUid()); }
         return START_STICKY;
     }
 
@@ -323,7 +372,9 @@ public class ChamadasService extends Service {
         if (reg != null) { try { reg.remove(); } catch (Exception e) { } }
         if (regChats != null) { try { regChats.remove(); } catch (Exception e) { } }
         if (regSeg != null) { try { regSeg.remove(); } catch (Exception e) { } }
-        reg = null; regChats = null; regSeg = null;
+        if (regOficiais != null) { try { regOficiais.remove(); } catch (Exception e) { } }
+        if (regVinc != null) { try { regVinc.remove(); } catch (Exception e) { } }
+        reg = null; regChats = null; regSeg = null; regOficiais = null; regVinc = null;
         for (String cid : tocando) cancelar(this, cid);
         tocando.clear();
         super.onDestroy();
