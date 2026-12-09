@@ -78,7 +78,7 @@
       const vistosIds = new Set(); const unicos = todos.filter(f => !vistosIds.has(f.col + f.id) && vistosIds.add(f.col + f.id));
       /* os meus que venceram: apaga para liberar espaço */
       unicos.filter(f => f.dono === eu() && !ativo(f)).forEach(f => apagarTudo(f.col, f.id));
-      const vivos = unicos.filter(f => ativo(f) && !SO.bloqueados.has(f.dono)).sort((a, b) => (a.criado || 0) - (b.criado || 0));
+      const vivos = unicos.filter(f => ativo(f) && !SO.bloqueados.has(f.dono) && !(window.CS_MOD && CS_MOD.esconder("flash", f.id, f.dono))).sort((a, b) => (a.criado || 0) - (b.criado || 0));
       FL.meus = vivos.filter(f => f.dono === eu());
       FL.porUid = new Map();
       vivos.filter(f => f.dono !== eu()).forEach(f => { if (!FL.porUid.has(f.dono)) FL.porUid.set(f.dono, []); FL.porUid.get(f.dono).push(f); });
