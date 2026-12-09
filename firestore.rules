@@ -183,7 +183,7 @@ service cloud.firestore {
     // Mural
     match /posts/{postId} {
       allow read: if logado();
-      allow create: if logado()
+      allow create: if logado() && !restrito()
         && request.resource.data.autor == eu()
         && textoOk('texto', 3000) && textoOk('fig', 30) && textoOk('aoVivo', 80) && imgsOk() && !('para' in request.resource.data)
         && request.resource.data.curtidas == [] && request.resource.data.nComent == 0
@@ -204,7 +204,7 @@ service cloud.firestore {
 
       match /comentarios/{cid} {
         allow read: if logado();
-        allow create: if logado() && request.resource.data.autor == eu() && textoOk('texto', 1000);
+        allow create: if logado() && !restrito() && request.resource.data.autor == eu() && textoOk('texto', 1000);
         allow delete: if logado() && (adminVit() || resource.data.autor == eu()
           || get(/databases/$(database)/documents/posts/$(postId)).data.autor == eu());
       }
@@ -215,7 +215,7 @@ service cloud.firestore {
       function pp() { return get(/databases/$(database)/documents/postsPriv/$(postId)).data; }
       function vePP() { return pp().autor == eu() || eu() in pp().para; }
       allow read: if logado() && (resource.data.autor == eu() || eu() in resource.data.para);
-      allow create: if logado()
+      allow create: if logado() && !restrito()
         && request.resource.data.autor == eu()
         && textoOk('texto', 3000) && textoOk('fig', 30) && textoOk('aoVivo', 80) && imgsOk() && linkOk()
         && request.resource.data.curtidas == [] && request.resource.data.nComent == 0
@@ -231,7 +231,7 @@ service cloud.firestore {
       allow delete: if logado() && (adminVit() || resource.data.autor == eu());
       match /comentarios/{cid} {
         allow read: if logado() && vePP();
-        allow create: if logado() && vePP() && request.resource.data.autor == eu() && textoOk('texto', 1000);
+        allow create: if logado() && !restrito() && vePP() && request.resource.data.autor == eu() && textoOk('texto', 1000);
         allow delete: if logado() && (adminVit() || resource.data.autor == eu() || pp().autor == eu());
       }
     }
@@ -346,7 +346,7 @@ service cloud.firestore {
     match /xflesh/{id} {
       function f() { return get(/databases/$(database)/documents/xflesh/$(id)).data; }
       allow read: if logado();
-      allow create: if logado() && flashOk() && request.resource.data.tipo in ['video', 'foto'] && textoOk('legenda', 300) && musOk()
+      allow create: if logado() && !restrito() && flashOk() && request.resource.data.tipo in ['video', 'foto'] && textoOk('legenda', 300) && musOk()
         && request.resource.data.nCurt == 0 && request.resource.data.nComent == 0 && request.resource.data.nComp == 0 && request.resource.data.tamanho is int && request.resource.data.tamanho <= 15000000;
       allow update: if logado() && (
         (resource.data.dono == eu() && mudou().hasOnly(['legenda']) && textoOk('legenda', 300))
@@ -360,7 +360,7 @@ service cloud.firestore {
       match /compart/{uid} { allow read: if logado(); allow create: if logado() && uid == eu(); }
       match /coments/{cid} {
         allow read: if logado();
-        allow create: if logado() && request.resource.data.autor == eu() && request.resource.data.texto is string && request.resource.data.texto.size() > 0 && request.resource.data.texto.size() <= 500 && linkOk();
+        allow create: if logado() && !restrito() && request.resource.data.autor == eu() && request.resource.data.texto is string && request.resource.data.texto.size() > 0 && request.resource.data.texto.size() <= 500 && linkOk();
         allow delete: if logado() && (adminVit() || resource.data.autor == eu() || f().dono == eu());
       }
     }
@@ -397,7 +397,7 @@ service cloud.firestore {
     match /flashes/{id} {
       function f() { return get(/databases/$(database)/documents/flashes/$(id)).data; }
       allow read: if logado();
-      allow create: if logado() && flashOk();
+      allow create: if logado() && !restrito() && flashOk();
       allow update: if logado() && resource.data.dono == eu() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['legenda']) && textoOk('legenda', 200);
       allow delete: if logado() && (adminVit() || resource.data.dono == eu());
       match /partes/{pid} { allow read: if logado(); allow create: if logado() && f().dono == eu() && request.resource.data.d is bytes && request.resource.data.d.size() <= 750000; allow delete: if logado() && f().dono == eu(); }
@@ -408,7 +408,7 @@ service cloud.firestore {
       function f() { return get(/databases/$(database)/documents/flashesPriv/$(id)).data; }
       function pode() { return f().dono == eu() || eu() in f().para; }
       allow read: if logado() && (resource.data.dono == eu() || eu() in resource.data.para);
-      allow create: if logado() && flashOk() && request.resource.data.para is list && request.resource.data.para.size() <= 400;
+      allow create: if logado() && !restrito() && flashOk() && request.resource.data.para is list && request.resource.data.para.size() <= 400;
       allow update: if logado() && resource.data.dono == eu() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['legenda']) && textoOk('legenda', 200);
       allow delete: if logado() && (adminVit() || resource.data.dono == eu());
       match /partes/{pid} { allow read: if logado() && pode(); allow create: if logado() && f().dono == eu() && request.resource.data.d is bytes && request.resource.data.d.size() <= 750000; allow delete: if logado() && f().dono == eu(); }
@@ -419,7 +419,7 @@ service cloud.firestore {
     match /lives/{id} {
       function lv() { return get(/databases/$(database)/documents/lives/$(id)).data; }
       allow read: if logado();
-      allow create: if logado() && request.resource.data.dono == eu() && request.resource.data.ativo == true && textoOk('titulo', 100);
+      allow create: if logado() && !restrito() && request.resource.data.dono == eu() && request.resource.data.ativo == true && textoOk('titulo', 100);
       allow update: if logado() && resource.data.dono == eu() && request.resource.data.dono == eu();
       allow delete: if logado() && (adminVit() || resource.data.dono == eu());
       match /viewers/{uid} {
@@ -434,7 +434,7 @@ service cloud.firestore {
       }
       match /coments/{c} {
         allow read: if logado();
-        allow create: if logado() && request.resource.data.autor == eu() && textoOk('texto', 300) && textoOk('emo', 16);
+        allow create: if logado() && !restrito() && request.resource.data.autor == eu() && textoOk('texto', 300) && textoOk('emo', 16);
         allow delete: if logado() && (adminVit() || resource.data.autor == eu() || lv().dono == eu());
       }
     }
@@ -442,7 +442,7 @@ service cloud.firestore {
     match /destaques/{id} {
       function f() { return get(/databases/$(database)/documents/destaques/$(id)).data; }
       allow read: if logado();
-      allow create: if logado() && flashOk();
+      allow create: if logado() && !restrito() && flashOk();
       allow delete: if logado() && (adminVit() || resource.data.dono == eu());
       match /partes/{pid} { allow read: if logado(); allow create: if logado() && f().dono == eu() && request.resource.data.d is bytes && request.resource.data.d.size() <= 750000; allow delete: if logado() && f().dono == eu(); }
       match /som/{pid} { allow read: if logado(); allow create: if logado() && f().dono == eu() && request.resource.data.d is bytes && request.resource.data.d.size() <= 750000; allow delete: if logado() && f().dono == eu(); }
@@ -544,6 +544,82 @@ service cloud.firestore {
       allow create: if logado() && request.resource.data.autor == eu();
       allow read, update, delete: if logado() && adminVit();
     }
+    // ================= Moderação automática (sem servidor: tudo conferido aqui) =================
+    // Cada pessoa denuncia o mesmo alvo uma vez só. A denúncia soma o PESO de quem denunciou:
+    //   0 = conta com menos de 7 dias ou com histórico de denúncias falsas; 1 = normal; x2 com maioridade confirmada por selfie.
+    // Ao passar de 6, 12, 18… pontos a conta fica restrita por 72 h (depois 7 dias). Banimento definitivo: só a administração.
+    // Conteúdo com 3 pontos fica oculto até a revisão. Denúncia confirmada/falsa ajusta a confiança de quem denunciou.
+    function pesoDe(u) {
+      let conta = /databases/$(database)/documents/contas/$(u);
+      let conf = /databases/$(database)/documents/confianca/$(u);
+      let idd = /databases/$(database)/documents/idade/$(u);
+      let base = exists(conf) ? get(conf).data.get('peso', 1) : 1;
+      let antiga = exists(conta) && get(conta).data.em < request.time - duration.value(7, 'd');
+      let verif = exists(idd) && get(idd).data.get('ok', false) == true;
+      return !antiga ? 0 : (verif ? base * 2 : base);
+    }
+    function restrito() {
+      let m = /databases/$(database)/documents/moderacao/$(request.auth.uid);
+      return exists(m) && (get(m).data.get('banido', false) == true
+        || (get(m).data.get('autoEm', null) != null
+            && request.time < get(m).data.autoEm + duration.value(get(m).data.get('nivel', 1) >= 2 ? 168 : 72, 'h'))
+        || request.time < get(m).data.get('banidoAte', timestamp.date(2000, 1, 1)));
+    }
+    // soma conferida: o denunciante novo (criado neste mesmo envio) com o peso dele
+    function somaOk(caminhoDen, limite) {
+      let antes = resource == null ? 0 : resource.data.get('pontos', 0);
+      let nivel = resource == null ? 0 : resource.data.get('nivel', 0);
+      let novo = request.resource.data.pontos;
+      let passou = antes < (nivel + 1) * limite && novo >= (nivel + 1) * limite;
+      return !exists(caminhoDen) && existsAfter(caminhoDen)
+        && novo == antes + getAfter(caminhoDen).data.peso
+        && (passou ? (request.resource.data.autoEm == request.time && request.resource.data.nivel == nivel + 1)
+                   : (request.resource.data.get('autoEm', null) == (resource == null ? null : resource.data.get('autoEm', null))
+                      && request.resource.data.get('nivel', 0) == nivel));
+    }
+    // data de criação da conta (gravada uma vez, pelo relógio do servidor)
+    match /contas/{uid} {
+      allow read: if logado() && (uid == eu() || adminVit());
+      allow create: if logado() && uid == eu() && request.resource.data.keys().hasOnly(['em']) && request.resource.data.em == request.time;
+    }
+    // confiança de quem denuncia: só a administração muda
+    match /confianca/{uid} {
+      allow read: if logado() && (uid == eu() || adminVit());
+      allow write: if logado() && adminVit();
+    }
+    // pontos de denúncia de uma conta
+    match /moderacao/{alvo} {
+      allow read: if logado();
+      allow create, update: if logado() && (adminVit() || (alvo != eu()
+        && request.resource.data.keys().hasOnly(['pontos', 'autoEm', 'nivel', 'banido', 'banidoAte', 'em', 'revisado'])
+        && request.resource.data.get('revisado', false) == false
+        && request.resource.data.get('banido', false) == (resource == null ? false : resource.data.get('banido', false))
+        && request.resource.data.get('banidoAte', null) == (resource == null ? null : resource.data.get('banidoAte', null))
+        && somaOk(/databases/$(database)/documents/moderacao/$(alvo)/denunciantes/$(eu()), 6)));
+      allow delete: if logado() && adminVit();
+      match /denunciantes/{quem} {
+        allow read: if logado() && (quem == eu() || adminVit());
+        allow create: if logado() && quem == eu() && alvo != eu() && request.resource.data.keys().hasOnly(['peso', 'em', 'motivo'])
+          && request.resource.data.peso == pesoDe(eu()) && request.resource.data.em == request.time && textoOk('motivo', 120);
+        allow delete: if logado() && adminVit();
+      }
+    }
+    // pontos de denúncia de um conteúdo (publicação, comentário, MyFlash): com 3, fica oculto até a revisão
+    match /ocultar/{cid} {
+      allow read: if logado();
+      allow create, update: if logado() && (adminVit() || (
+        request.resource.data.keys().hasOnly(['pontos', 'autoEm', 'nivel', 'autor', 'tipo', 'em'])
+        && request.resource.data.autor != eu()
+        && somaOk(/databases/$(database)/documents/ocultar/$(cid)/denunciantes/$(eu()), 3)));
+      allow delete: if logado() && adminVit();
+      match /denunciantes/{quem} {
+        allow read: if logado() && (quem == eu() || adminVit());
+        allow create: if logado() && quem == eu() && request.resource.data.keys().hasOnly(['peso', 'em', 'motivo'])
+          && request.resource.data.peso == pesoDe(eu()) && request.resource.data.em == request.time && textoOk('motivo', 120);
+        allow delete: if logado() && adminVit();
+      }
+    }
+
     // Recurso de quem teve conteúdo removido (ECA Digital / STF: motivo, decisão humana ou automática e direito de recorrer)
     match /recursos/{id} {
       allow create: if logado() && request.resource.data.autor == eu() && textoOk('texto', 1000);
