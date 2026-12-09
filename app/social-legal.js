@@ -18,8 +18,10 @@
   const $ = s => document.querySelector(s);
 
   /* ---------- versão dos termos (mudou: aumenta a data e atualiza MUDANCAS e termos.html) ---------- */
-  const TERMOS_VERSAO = "2026-12-09";
+  const TERMOS_VERSAO = "2026-12-09.2";
   const MUDANCAS = [
+    "Moderação automática: com várias denúncias, o conteúdo fica oculto e a conta pode ficar 72 horas sem publicar, até a revisão da equipe. Banimento é sempre decidido por uma pessoa.",
+    "Denúncias falsas são proibidas: quem denuncia de má-fé perde o peso das denúncias e pode ser suspenso.",
     "Contas de 13 a 15 anos passam a ser vinculadas a um responsável, que ganha um painel de supervisão (ECA Digital, Lei 15.211/2025).",
     "Menores de 18 anos têm pausas, configurações mais protetivas e a localização nunca é mostrada a outras pessoas.",
     "Denúncias: crimes graves e conteúdo contra crianças têm prioridade. Quem tiver conteúdo removido recebe o motivo e pode recorrer.",
